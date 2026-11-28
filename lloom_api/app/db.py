@@ -388,6 +388,28 @@ def update_run_status(
     )
 
 
+# Moves a run to Pending, but only if it can be started (Draft, Failed or Cancelled).
+# Checking and changing in ONE statement means two Start requests at the same moment
+# can't both succeed: the database handles one write at a time, and the second finds
+# the run already Pending. previous_status = status saves the OLD status.
+# Returns True if this call claimed the run.
+def claim_run(
+    connection: sqlite3.Connection,
+    *,
+    run_id: str,
+    updated_at: str,
+) -> bool:
+    cursor = connection.execute(
+        """
+        UPDATE runs
+        SET previous_status = status, status = 'Pending', updated_at = ?
+        WHERE id = ? AND status IN ('Draft', 'Failed', 'Cancelled')
+        """,
+        (updated_at, run_id),
+    )
+    return cursor.rowcount > 0
+
+
 def update_run_state(
     connection: sqlite3.Connection,
     *,
@@ -508,6 +530,26 @@ def update_job_progress(
         """,
         (status, step, done, total, error, updated_at, job_id),
     )
+
+
+# The worker takes a job: Pending becomes Running. Like claim_run, the check and the
+# change are one statement, so a job cancelled a moment earlier is never set back
+# to Running. Returns False if the job is no longer Pending.
+def start_job(
+    connection: sqlite3.Connection,
+    *,
+    job_id: str,
+    updated_at: str,
+) -> bool:
+    cursor = connection.execute(
+        """
+        UPDATE jobs
+        SET status = 'Running', updated_at = ?
+        WHERE id = ? AND status = 'Pending'
+        """,
+        (updated_at, job_id),
+    )
+    return cursor.rowcount > 0
 
 
 # Cancelling is a request: the route sets the flag, and the worker reads it
