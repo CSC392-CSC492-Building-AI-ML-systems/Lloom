@@ -135,9 +135,11 @@ def cancel_job(connection, job_id: str) -> bool:
 # so every step opens its own short connection with transaction().
 class JobManager:
     # get_models: a function that returns fresh models (the build_models dict)
-    def __init__(self, db_path: str, get_models: Callable[[], dict]) -> None:
+    def __init__(self, db_path: str, get_models: Callable[[], dict], *, close_models: Callable[[dict], Awaitable[None]] | None = None) -> None:
         self.db_path = db_path
         self.get_models = get_models
+        # Injected factories own their clients unless cleanup is explicitly supplied.
+        self.close_models = close_models
         # One worker: extra jobs wait in the executor's queue, still Pending
         self.executor = ThreadPoolExecutor(max_workers=1)
 
@@ -217,11 +219,19 @@ class JobManager:
 
             # Short connections on purpose: none is held open while fn runs (it can
             # take minutes), so other requests are never blocked by this job
-            with transaction(self.db_path) as connection:
-                session = load_session(connection, run_id, self.get_models())
+            async def run_work():
+                models = self.get_models()
+                try:
+                    with transaction(self.db_path) as connection:
+                        session = load_session(connection, run_id, models)
+                    await fn(session, self._progress(job_id))
+                    return session
+                finally:
+                    if self.close_models is not None:
+                        await self.close_models(models)
 
-            # fn is async, and this thread has no event loop, so asyncio.run supplies one
-            asyncio.run(fn(session, self._progress(job_id)))
+            # Work and owned-client cleanup share one event loop, even on failure.
+            session = asyncio.run(run_work())
 
             # Only reached if fn finished without an error. The session is saved
             # in the same transaction that marks the job Completed, so they
