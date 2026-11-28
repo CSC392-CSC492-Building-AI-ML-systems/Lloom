@@ -99,6 +99,7 @@ def initialize_database(path: str) -> None:
                 generation_estimate_json TEXT,
                 score_estimate_json TEXT,
                 cost_so_far REAL NOT NULL DEFAULT 0,
+                concept_count INTEGER,
                 elapsed_seconds REAL NOT NULL DEFAULT 0,
                 session_pickle BLOB,
                 previous_status TEXT,
@@ -388,6 +389,28 @@ def update_run_status(
     )
 
 
+# Moves a run to Pending, but only if it can be started (Draft, Failed or Cancelled).
+# Checking and changing in ONE statement means two Start requests at the same moment
+# can't both succeed: the database handles one write at a time, and the second finds
+# the run already Pending. previous_status = status saves the OLD status.
+# Returns True if this call claimed the run.
+def claim_run(
+    connection: sqlite3.Connection,
+    *,
+    run_id: str,
+    updated_at: str,
+) -> bool:
+    cursor = connection.execute(
+        """
+        UPDATE runs
+        SET previous_status = status, status = 'Pending', updated_at = ?
+        WHERE id = ? AND status IN ('Draft', 'Failed', 'Cancelled')
+        """,
+        (updated_at, run_id),
+    )
+    return cursor.rowcount > 0
+
+
 def update_run_state(
     connection: sqlite3.Connection,
     *,
@@ -398,6 +421,7 @@ def update_run_state(
     cost_so_far: float | None,
     elapsed_seconds: float | None,
     updated_at: str,
+    concept_count: int | None = None,
 ) -> None:
     # COALESCE(?, column) keeps the saved value when we pass None,
     # so a score job can save its pickle without erasing the generation estimate
@@ -408,6 +432,7 @@ def update_run_state(
             score_estimate_json = COALESCE(?, score_estimate_json),
             session_pickle = COALESCE(?, session_pickle),
             cost_so_far = COALESCE(?, cost_so_far),
+            concept_count = COALESCE(?, concept_count),
             elapsed_seconds = COALESCE(?, elapsed_seconds),
             updated_at = ?
         WHERE id = ?
@@ -417,10 +442,25 @@ def update_run_state(
             json.dumps(score_estimate) if score_estimate is not None else None,
             session_pickle,
             cost_so_far,
+            concept_count,
             elapsed_seconds,
             updated_at,
             run_id,
         ),
+    )
+
+
+# Replaces a run's saved configuration (B7 adds the model it uses when it starts)
+def update_run_config(
+    connection: sqlite3.Connection,
+    *,
+    run_id: str,
+    config: dict[str, Any],
+    updated_at: str,
+) -> None:
+    connection.execute(
+        "UPDATE runs SET config_json = ?, updated_at = ? WHERE id = ?",
+        (json.dumps(config), updated_at, run_id),
     )
 
 
@@ -510,6 +550,26 @@ def update_job_progress(
     )
 
 
+# The worker takes a job: Pending becomes Running. Like claim_run, the check and the
+# change are one statement, so a job cancelled a moment earlier is never set back
+# to Running. Returns False if the job is no longer Pending.
+def start_job(
+    connection: sqlite3.Connection,
+    *,
+    job_id: str,
+    updated_at: str,
+) -> bool:
+    cursor = connection.execute(
+        """
+        UPDATE jobs
+        SET status = 'Running', updated_at = ?
+        WHERE id = ? AND status = 'Pending'
+        """,
+        (updated_at, job_id),
+    )
+    return cursor.rowcount > 0
+
+
 # Cancelling is a request: the route sets the flag, and the worker reads it
 # the next time LLooM reports progress. A job that is already finished can't
 # be cancelled, so the flag is only set for Pending and Running jobs.
@@ -587,4 +647,34 @@ def fail_interrupted_jobs(connection: sqlite3.Connection, *, updated_at: str) ->
         WHERE status IN ('Pending', 'Running')
         """,
         (updated_at,),
+    )
+
+
+# Replaces everything a Draft was built from (PATCH /runs/{id})
+def update_run_draft(connection: sqlite3.Connection,*,run_id: str,dataset_id: str,name: str,config: dict[str, Any],params: dict[str, Any],
+                     generation_estimate: dict[str, Any] | None,score_estimate: dict[str, Any] | None,session_pickle: bytes | None,updated_at: str,) -> None:
+    connection.execute(
+        """
+        UPDATE runs
+        SET dataset_id = ?,
+            name = ?,
+            config_json = ?,
+            params_json = ?,
+            generation_estimate_json = ?,
+            score_estimate_json = ?,
+            session_pickle = ?,
+            updated_at = ?
+        WHERE id = ?
+        """,
+        (
+            dataset_id,
+            name,
+            json.dumps(config),
+            json.dumps(params),
+            json.dumps(generation_estimate) if generation_estimate is not None else None,
+            json.dumps(score_estimate) if score_estimate is not None else None,
+            session_pickle,
+            updated_at,
+            run_id,
+        ),
     )

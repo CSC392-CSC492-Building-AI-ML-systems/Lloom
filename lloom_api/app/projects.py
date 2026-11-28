@@ -27,6 +27,7 @@ from app.db import (
     transaction,
     update_project_last_opened,
 )
+from app.runs import run_costs
 
 
 
@@ -147,6 +148,7 @@ def serialize_run(row: sqlite3.Row) -> dict[str, Any]:
         "datasetId": row["dataset_id"],
         "created": row["created_at"],
         "status": row["status"],
+        **run_costs(row),
     }
     if row["status"] == "Draft":
         run_response["configuration"] = json.loads(row["config_json"])
@@ -155,9 +157,8 @@ def serialize_run(row: sqlite3.Row) -> dict[str, Any]:
         run_response["temporary"] = True
 
     elif row["status"] == "Completed":
-        #Completed runs therefore currently have zero active
-        # concepts; later milestones can replace this with their database count.
-        run_response["concepts"] = 0
+        # Number of active concepts, saved when the run's job succeeded
+        run_response["concepts"] = row["concept_count"] or 0
 
     return run_response
 

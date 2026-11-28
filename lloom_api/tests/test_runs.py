@@ -1,0 +1,238 @@
+# B5: draft runs, their cost estimate, and reading a run back
+# B7: starting a run (generate, then score)
+import asyncio
+import pickle
+import time
+from functools import partial
+from types import SimpleNamespace
+
+import pytest
+import text_lloom.workbench as wb
+from fastapi.testclient import TestClient
+
+from app.db import create_dataset, create_project, get_run, transaction, update_run_state, update_run_status
+from app.main import create_app, get_models
+from app.settings import close_models
+from app.runs import request_draft
+
+TIMESTAMP = "2026-11-26T12:00:00+00:00"
+CSV = b"doc_id,text,rating\n1,The delivery was late.,1\n2,Great food.,5\n3,Rude staff and cold food.,2\n"
+
+
+# A fresh app and database with one project and one CSV dataset (inserted directly, no upload)
+@pytest.fixture
+def client(monkeypatch, tmp_path, fake_models):
+    monkeypatch.setenv("LLOOM_DB_PATH", str(tmp_path / "runs.db"))
+    with TestClient(create_app(get_models=fake_models)) as client:
+        with transaction(client.app.state.db_path) as connection:
+            create_project(connection, project_id="p1", name="Reviews", description="",
+                           created_at=TIMESTAMP, last_opened_at=TIMESTAMP)
+            create_dataset(connection, dataset_id="d1", project_id="p1", name="reviews.csv", format="CSV",
+                           file_blob=CSV, columns=["doc_id", "text", "rating"], text_columns=["text"],
+                           row_count=3, sample_rows=[], id_column=None, created_at=TIMESTAMP)
+        yield client
+
+
+# A valid RunConfiguration, as the frontend sends it
+def config(**changes):
+    return {"datasetId": "d1", "textColumn": "text", "documentIdColumn": "doc_id", "targetConcepts": "6",
+            "seedPhrase": "", "synthesisRounds": 1, "automaticReview": True, **changes}
+
+
+def create_draft(client, **changes):
+    return client.post("/projects/p1/runs", json=config(**changes)).json()
+
+
+def set_status(client, run_id, status):
+    with transaction(client.app.state.db_path) as connection:
+        update_run_status(connection, run_id=run_id, status=status, previous_status="Draft", updated_at=TIMESTAMP)
+
+
+def test_create_returns_a_draft_with_an_estimate(client):
+    response = client.post("/projects/p1/runs", json=config())
+    assert response.status_code == 201
+    run = response.json()
+    assert run["status"] == "Draft"
+    assert run["name"] == "Run 1 — reviews.csv"
+    assert run["estimatedCost"] > 0
+
+
+def test_unknown_text_column_returns_422(client):
+    response = client.post("/projects/p1/runs", json=config(textColumn="missing"))
+    assert response.status_code == 422
+    assert response.json()["detail"] == {"textColumn": "Select a text column from this dataset."}
+
+
+def test_patch_changes_the_configuration_and_estimate(client):
+    run = create_draft(client)
+    response = client.patch(f"/runs/{run['id']}", json=config(targetConcepts="12"))
+    assert response.status_code == 200
+    patched = response.json()
+    assert patched["configuration"]["targetConcepts"] == "12"
+    assert patched["estimatedCost"] > run["estimatedCost"]
+    assert patched["name"] == run["name"]
+
+
+def test_patch_on_a_started_run_returns_409(client):
+    run = create_draft(client)
+    set_status(client, run["id"], "Running")
+    assert client.patch(f"/runs/{run['id']}", json=config()).status_code == 409
+
+
+def test_get_returns_the_run_before_any_job(client):
+    run = create_draft(client)
+    response = client.get(f"/runs/{run['id']}")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["id"] == run["id"]
+    assert body["projectId"] == "p1"
+    assert body["latestJob"] is None
+    assert body["model"] is None
+    assert body["actualCost"] is None
+
+
+def test_project_lists_the_run_with_its_costs(client):
+    run = create_draft(client)
+    listed = client.get("/projects/p1").json()["runs"][0]
+    assert listed["id"] == run["id"]
+    assert listed["estimatedCost"] > 0
+    assert listed["actualCost"] is None
+
+
+def test_completed_run_returns_its_actual_cost(client):
+    run = create_draft(client)
+    set_status(client, run["id"], "Completed")
+    with transaction(client.app.state.db_path) as connection:
+        update_run_state(connection, run_id=run["id"], generation_estimate=None, score_estimate=None,
+                         session_pickle=None, cost_so_far=0.12, elapsed_seconds=None, updated_at=TIMESTAMP)
+    assert client.get(f"/runs/{run['id']}").json()["actualCost"] == 0.12
+
+
+def test_no_id_column_uses_lloom_id(client):
+    run = create_draft(client, documentIdColumn="")
+    with transaction(client.app.state.db_path) as connection:
+        session = pickle.loads(get_run(connection, run["id"])["session_pickle"])
+    assert session.doc_id_col == "lloom_id"
+    assert list(session.in_df["lloom_id"]) == ["0", "1", "2"]
+
+
+def test_unpriced_models_have_no_estimate(client, fake_models):
+    # e.g. a local model with no price: the estimate is unavailable, not 0
+    def unpriced_models():
+        models = fake_models()
+        for model in models.values():
+            model.cost = None
+        return models
+
+    client.app.state.get_models = unpriced_models
+    assert create_draft(client)["estimatedCost"] is None
+
+
+def saved_session(client, run_id):
+    with transaction(client.app.state.db_path) as connection:
+        return pickle.loads(get_run(connection, run_id)["session_pickle"])
+
+
+# Starts the run and waits for its job to finish
+def start_and_wait(client, run_id):
+    response = client.post(f"/runs/{run_id}/start")
+    assert response.status_code == 200
+    job_id = response.json()["jobId"]
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        job = client.get(f"/jobs/{job_id}").json()
+        if job["status"] in ("Completed", "Failed", "Cancelled"):
+            return job
+        time.sleep(0.02)
+    raise AssertionError("the job did not finish")
+
+
+def test_start_generates_scores_and_records_the_results(client, fake_run):
+    run = create_draft(client)
+    # The fake steps cost nothing, so give the draft a cost. Otherwise the saved
+    # total would be 0, which is also what an unsaved cost looks like.
+    session = saved_session(client, run["id"])
+    session.cost = {"earlier": 0.25}
+    with transaction(client.app.state.db_path) as connection:
+        update_run_state(connection, run_id=run["id"], generation_estimate=None, score_estimate=None,
+                         session_pickle=pickle.dumps(session), cost_so_far=None, elapsed_seconds=None,
+                         updated_at=TIMESTAMP)
+
+    assert start_and_wait(client, run["id"])["status"] == "Completed"
+
+    session = saved_session(client, run["id"])
+    assert len(session.concepts) > 0
+    assert set(session.results) == set(session.concepts)  # every concept was scored
+
+    body = client.get(f"/runs/{run['id']}").json()
+    assert body["status"] == "Completed"
+    assert body["actualCost"] == sum(session.cost.values()) == 0.25
+    assert body["model"] == {"provider": "openai", "model": "default"}
+    listed = client.get("/projects/p1").json()["runs"][0]
+    assert listed["concepts"] == len(session.concepts)
+
+    # A completed run can't be started again, and an unknown one doesn't exist
+    assert client.post(f"/runs/{run['id']}/start").status_code == 409
+    assert client.post("/runs/missing/start").status_code == 404
+
+
+def test_a_failed_run_can_be_started_again(client, fake_run, monkeypatch):
+    run = create_draft(client)
+    working_synthesize = wb.synthesize
+
+    async def broken_synthesize(**kwargs):
+        raise RuntimeError("the model is down")
+
+    monkeypatch.setattr(wb, "synthesize", broken_synthesize)
+    job = start_and_wait(client, run["id"])
+    assert (job["status"], job["error"]) == ("Failed", "the model is down")
+
+    monkeypatch.setattr(wb, "synthesize", working_synthesize)
+    assert start_and_wait(client, run["id"])["status"] == "Completed"
+    assert saved_session(client, run["id"]).results
+
+
+@pytest.mark.parametrize("model", ["default", "gpt-4o-mini"])
+def test_saved_settings_are_used_for_drafts_and_background_runs(client, fake_run, model):
+    app = client.app
+    app.state.owns_models = True
+    app.state.get_models = partial(get_models, app.state.db_path)
+    app.state.job_manager.get_models = app.state.get_models
+    app.state.job_manager.close_models = close_models
+    response = client.put("/settings/models", json={"provider": "openai", "model": model, "apiKey": "dummy-merge-test"})
+    assert response.status_code == 200
+    run = create_draft(client)
+    assert run["estimatedCost"] > 0
+    assert client.patch(f"/runs/{run['id']}", json=config(targetConcepts="8")).status_code == 200
+    assert start_and_wait(client, run["id"])["status"] == "Completed"
+    assert client.get(f"/runs/{run['id']}").json()["model"] == {"provider": "openai", "model": model}
+
+
+@pytest.mark.parametrize("owned, fails", [(True, False), (True, True), (False, False), (False, True)])
+def test_draft_client_cleanup_respects_ownership_and_event_loop(monkeypatch, owned, fails):
+    seen = []
+    models = {}
+
+    def factory():
+        seen.append(("create", asyncio.get_running_loop()))
+        return models
+
+    def build(*args):
+        if fails:
+            raise ValueError("estimate failed")
+        return {"draft": True}
+
+    async def close(actual):
+        assert actual is models
+        seen.append(("close", asyncio.get_running_loop()))
+
+    monkeypatch.setattr("app.runs.build_draft", build)
+    monkeypatch.setattr("app.runs.close_models", close)
+    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(get_models=factory, owns_models=owned)))
+    if fails:
+        with pytest.raises(ValueError, match="estimate failed"):
+            asyncio.run(request_draft(None, None, request))
+    else:
+        assert asyncio.run(request_draft(None, None, request)) == {"draft": True}
+    assert [event for event, _ in seen] == (["create", "close"] if owned else ["create"])
+    assert all(loop is seen[0][1] for _, loop in seen)

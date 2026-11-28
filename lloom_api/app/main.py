@@ -15,7 +15,7 @@ from app.db import (
     initialize_database,
     transaction,
 )
-from app.jobs import JobManager, cancel_job, now
+from app.jobs import JobManager, cancel_job, job_response, now
 from app.settings import configured_models, close_models, router as settings_router
 # lloom_api/lloom.db, independent of the current directory
 DEFAULT_DB_PATH = Path(__file__).resolve().parent.parent / "lloom.db"
@@ -32,18 +32,6 @@ def get_models(db_path: str | None = None) -> dict:
 _default_get_models = get_models
 
 
-# The job shape the frontend reads. error is only set for a Failed job.
-def job_response(job) -> dict:
-    return {
-        "id": job["id"],
-        "status": job["status"],
-        "step": job["step"],
-        "done": job["done"],
-        "total": job["total"],
-        "error": job["error"],
-    }
-
-
 # get_models is a parameter so tests (and later B7) can hand in fake models
 def create_app(get_models: Callable[[], dict] = get_models) -> FastAPI:
     app = FastAPI(title="LLooM API")
@@ -53,6 +41,11 @@ def create_app(get_models: Callable[[], dict] = get_models) -> FastAPI:
 
     app.include_router(projects_router)
     app.include_router(settings_router)
+
+    # Draft run routes
+    from app.runs import router as runs_router
+
+    app.include_router(runs_router)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=FRONTEND_ORIGINS,

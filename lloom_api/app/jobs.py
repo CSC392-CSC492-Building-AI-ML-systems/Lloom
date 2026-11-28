@@ -7,11 +7,13 @@ from datetime import datetime, timezone
 from typing import Any
 
 from app.db import (
+    claim_run,
     create_job,
     get_job,
     get_run,
     is_cancel_requested,
     request_job_cancel,
+    start_job,
     transaction,
     update_job_progress,
     update_run_state,
@@ -41,8 +43,25 @@ class JobCancelled(Exception):
     pass
 
 
+# Raised by submit when the run is already Pending or Running, or has Completed
+class RunNotStartable(Exception):
+    pass
+
+
 def now() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+# The job shape the frontend reads. error is only set for a Failed job.
+def job_response(job) -> dict:
+    return {
+        "id": job["id"],
+        "status": job["status"],
+        "step": job["step"],
+        "done": job["done"],
+        "total": job["total"],
+        "error": job["error"],
+    }
 
 
 # The session helpers take a connection (not a path), so they work inside any
@@ -68,8 +87,9 @@ def load_session(connection, run_id: str, models: dict) -> Any:
     return session
 
 
-# get_pkl_str() pickles the session without its models. The other columns
-# (estimates, cost, elapsed time) are passed as None, so they stay as they were.
+# get_pkl_str() pickles the session without its models. Saves the real cost and the
+# number of active concepts with it, so routes can show them without unpickling.
+# The other columns are passed as None, so they stay as they were.
 def save_session(connection, run_id: str, session: Any) -> None:
     update_run_state(
         connection,
@@ -77,7 +97,8 @@ def save_session(connection, run_id: str, session: Any) -> None:
         generation_estimate=None,
         score_estimate=None,
         session_pickle=session.get_pkl_str(),
-        cost_so_far=None,
+        cost_so_far=float(sum(session.cost.values())),
+        concept_count=sum(1 for concept in session.concepts.values() if concept.active),
         elapsed_seconds=None,
         updated_at=now(),
     )
@@ -120,10 +141,12 @@ def finish_job(
 # A Pending job has not started, so it is cancelled on the spot, along with its run,
 # instead of staying Pending until the worker gets to it.
 def cancel_job(connection, job_id: str) -> bool:
-    job = get_job(connection, job_id)
-    if job is None or not request_job_cancel(connection, job_id=job_id, updated_at=now()):
+    if not request_job_cancel(connection, job_id=job_id, updated_at=now()):
         return False
 
+    # Read the status AFTER writing the flag: from our write until we commit, nobody
+    # else can change the database, so the worker can't start the job in between
+    job = get_job(connection, job_id)
     if job["status"] == "Pending":
         finish_job(connection, job_id, job["run_id"], "Cancelled", None)
     return True
@@ -144,14 +167,21 @@ class JobManager:
         self.executor = ThreadPoolExecutor(max_workers=1)
 
     def submit(self, run_id: str, fn: Work) -> str:
-        """Record a Pending job for the run, schedule fn, and return the job ID at once."""
+        """Record a Pending job for the run, schedule fn, and return the job ID at once.
+
+        Raises ValueError if the run does not exist, and RunNotStartable if it
+        is not Draft, Failed or Cancelled.
+        """
         job_id = uuid.uuid4().hex
         time = now()
 
         with transaction(self.db_path) as connection:
-            run = get_run(connection, run_id)
-            if run is None:
-                raise ValueError(f"Run {run_id} does not exist")
+            # Claim the run first: this is what stops a double Start
+            if not claim_run(connection, run_id=run_id, updated_at=time):
+                run = get_run(connection, run_id)
+                if run is None:
+                    raise ValueError(f"Run {run_id} does not exist")
+                raise RunNotStartable(f"Run {run_id} is {run['status']} and can't be started")
 
             create_job(
                 connection,
@@ -163,13 +193,6 @@ class JobManager:
                 total=0,
                 error=None,
                 created_at=time,
-                updated_at=time,
-            )
-            update_run_status(
-                connection,
-                run_id=run_id,
-                status="Pending",
-                previous_status=run["status"],
                 updated_at=time,
             )
         # The with block has committed by here, so anyone polling can see the job.
@@ -184,31 +207,13 @@ class JobManager:
         # the executor's Future and leave the job Running forever. Every way out
         # ends with the job and the run in a final status.
         try:
-            with transaction(self.db_path) as connection:
-                job = get_job(connection, job_id)
-                cancelled = is_cancel_requested(connection, job_id)
-
-            # Cancelled while it was waiting in the queue (cancel_job already marked
-            # it and its run Cancelled): leave everything alone. The run may even
-            # have a newer job by now, and touching the run would overwrite it.
-            if job["status"] != "Pending":
-                return
-            # Flagged in the moment before the worker picked it up: don't start it
-            if cancelled:
-                raise JobCancelled()
-
             time = now()
             with transaction(self.db_path) as connection:
-                update_job_progress(
-                    connection,
-                    job_id=job_id,
-                    status="Running",
-                    step=None,
-                    done=0,
-                    total=0,
-                    error=None,
-                    updated_at=time,
-                )
+                # Cancelled while it was waiting in the queue (cancel_job already
+                # marked it and its run Cancelled): leave everything alone. The run
+                # may even have a newer job by now, and touching it would overwrite that.
+                if not start_job(connection, job_id=job_id, updated_at=time):
+                    return
                 update_run_status(
                     connection,
                     run_id=run_id,
@@ -216,6 +221,11 @@ class JobManager:
                     previous_status="Pending",
                     updated_at=time,
                 )
+                cancelled = is_cancel_requested(connection, job_id)
+
+            # Flagged but not yet Cancelled: don't run it
+            if cancelled:
+                raise JobCancelled()
 
             # Short connections on purpose: none is held open while fn runs (it can
             # take minutes), so other requests are never blocked by this job
