@@ -99,6 +99,7 @@ def initialize_database(path: str) -> None:
                 generation_estimate_json TEXT,
                 score_estimate_json TEXT,
                 cost_so_far REAL NOT NULL DEFAULT 0,
+                concept_count INTEGER,
                 elapsed_seconds REAL NOT NULL DEFAULT 0,
                 session_pickle BLOB,
                 previous_status TEXT,
@@ -420,6 +421,7 @@ def update_run_state(
     cost_so_far: float | None,
     elapsed_seconds: float | None,
     updated_at: str,
+    concept_count: int | None = None,
 ) -> None:
     # COALESCE(?, column) keeps the saved value when we pass None,
     # so a score job can save its pickle without erasing the generation estimate
@@ -430,6 +432,7 @@ def update_run_state(
             score_estimate_json = COALESCE(?, score_estimate_json),
             session_pickle = COALESCE(?, session_pickle),
             cost_so_far = COALESCE(?, cost_so_far),
+            concept_count = COALESCE(?, concept_count),
             elapsed_seconds = COALESCE(?, elapsed_seconds),
             updated_at = ?
         WHERE id = ?
@@ -439,10 +442,25 @@ def update_run_state(
             json.dumps(score_estimate) if score_estimate is not None else None,
             session_pickle,
             cost_so_far,
+            concept_count,
             elapsed_seconds,
             updated_at,
             run_id,
         ),
+    )
+
+
+# Replaces a run's saved configuration (B7 adds the model it uses when it starts)
+def update_run_config(
+    connection: sqlite3.Connection,
+    *,
+    run_id: str,
+    config: dict[str, Any],
+    updated_at: str,
+) -> None:
+    connection.execute(
+        "UPDATE runs SET config_json = ?, updated_at = ? WHERE id = ?",
+        (json.dumps(config), updated_at, run_id),
     )
 
 

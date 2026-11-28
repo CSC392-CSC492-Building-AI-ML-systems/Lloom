@@ -17,6 +17,7 @@ from app.db import (
     get_run,
     list_runs_for_project,
     transaction,
+    update_run_config,
     update_run_draft,
 )
 from app.jobs import RunNotStartable, job_response, now
@@ -212,6 +213,18 @@ def update_draft_run(run_id: str, body: RunRequest, request: Request):
     return run
 
 
+# TODO(B4): placeholder. Only the saved model settings know the provider.
+PROVIDER = "openai"
+
+
+# What a run records about its models, in the shape the progress page reads
+# ({ provider, model }). One chat model for distill, synthesize and score is
+# reported by name; a mix of them is B4's "default".
+def model_used(session) -> dict[str, str]:
+    names = {session.distill_model.name, session.synth_model.name, session.score_model.name}
+    return {"provider": PROVIDER, "model": names.pop() if len(names) == 1 else "default"}
+
+
 # Starts a Draft run, or retries a Failed or Cancelled one from the beginning
 # (the session is only saved when a job succeeds, so it is still the draft's).
 # The job generates the concepts, then scores every one of them.
@@ -225,7 +238,11 @@ def start_run(run_id: str, request: Request):
         # can no longer be edited
         with transaction(db_path) as connection:
             run = get_run(connection, run_id)
-        config = json.loads(run["config_json"])
+            config = json.loads(run["config_json"])
+            # Recorded now, so changing the settings later doesn't change
+            # what this run shows
+            config["model"] = model_used(session)
+            update_run_config(connection, run_id=run_id, config=config, updated_at=now())
 
         # debug=False: otherwise LLooM stops to ask "Proceed? (y/n)"
         await session.gen(

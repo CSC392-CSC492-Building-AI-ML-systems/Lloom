@@ -87,8 +87,9 @@ def load_session(connection, run_id: str, models: dict) -> Any:
     return session
 
 
-# get_pkl_str() pickles the session without its models. The other columns
-# (estimates, cost, elapsed time) are passed as None, so they stay as they were.
+# get_pkl_str() pickles the session without its models. Saves the real cost and the
+# number of active concepts with it, so routes can show them without unpickling.
+# The other columns are passed as None, so they stay as they were.
 def save_session(connection, run_id: str, session: Any) -> None:
     update_run_state(
         connection,
@@ -96,7 +97,8 @@ def save_session(connection, run_id: str, session: Any) -> None:
         generation_estimate=None,
         score_estimate=None,
         session_pickle=session.get_pkl_str(),
-        cost_so_far=None,
+        cost_so_far=float(sum(session.cost.values())),
+        concept_count=sum(1 for concept in session.concepts.values() if concept.active),
         elapsed_seconds=None,
         updated_at=now(),
     )

@@ -157,9 +157,8 @@ def serialize_run(row: sqlite3.Row) -> dict[str, Any]:
         run_response["temporary"] = True
 
     elif row["status"] == "Completed":
-        #Completed runs therefore currently have zero active
-        # concepts; later milestones can replace this with their database count.
-        run_response["concepts"] = 0
+        # Number of active concepts, saved when the run's job succeeded
+        run_response["concepts"] = row["concept_count"] or 0
 
     return run_response
 
