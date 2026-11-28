@@ -27,6 +27,9 @@ MODELS = {"distill_model": 1, "cluster_model": 2, "synth_model": 3, "score_model
 # Stands in for a LLooM session: it can be pickled, and its label shows whether
 # the saved copy is the old one or one a job changed.
 class FakeSession:
+    cost = {}  # saving a session records its cost and active concepts
+    concepts = {}
+
     def __init__(self, label):
         self.label = label
 

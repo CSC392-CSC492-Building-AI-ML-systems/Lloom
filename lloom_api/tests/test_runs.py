@@ -1,7 +1,10 @@
 # B5: draft runs, their cost estimate, and reading a run back
+# B7: starting a run (generate, then score)
 import pickle
+import time
 
 import pytest
+import text_lloom.workbench as wb
 from fastapi.testclient import TestClient
 
 from app.db import create_dataset, create_project, get_run, transaction, update_run_state, update_run_status
@@ -118,3 +121,67 @@ def test_unpriced_models_have_no_estimate(client, fake_models):
 
     client.app.state.get_models = unpriced_models
     assert create_draft(client)["estimatedCost"] is None
+
+
+def saved_session(client, run_id):
+    with transaction(client.app.state.db_path) as connection:
+        return pickle.loads(get_run(connection, run_id)["session_pickle"])
+
+
+# Starts the run and waits for its job to finish
+def start_and_wait(client, run_id):
+    response = client.post(f"/runs/{run_id}/start")
+    assert response.status_code == 200
+    job_id = response.json()["jobId"]
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        job = client.get(f"/jobs/{job_id}").json()
+        if job["status"] in ("Completed", "Failed", "Cancelled"):
+            return job
+        time.sleep(0.02)
+    raise AssertionError("the job did not finish")
+
+
+def test_start_generates_scores_and_records_the_results(client, fake_run):
+    run = create_draft(client)
+    # The fake steps cost nothing, so give the draft a cost. Otherwise the saved
+    # total would be 0, which is also what an unsaved cost looks like.
+    session = saved_session(client, run["id"])
+    session.cost = {"earlier": 0.25}
+    with transaction(client.app.state.db_path) as connection:
+        update_run_state(connection, run_id=run["id"], generation_estimate=None, score_estimate=None,
+                         session_pickle=pickle.dumps(session), cost_so_far=None, elapsed_seconds=None,
+                         updated_at=TIMESTAMP)
+
+    assert start_and_wait(client, run["id"])["status"] == "Completed"
+
+    session = saved_session(client, run["id"])
+    assert len(session.concepts) > 0
+    assert set(session.results) == set(session.concepts)  # every concept was scored
+
+    body = client.get(f"/runs/{run['id']}").json()
+    assert body["status"] == "Completed"
+    assert body["actualCost"] == sum(session.cost.values()) == 0.25
+    assert body["model"] == {"provider": "openai", "model": "default"}
+    listed = client.get("/projects/p1").json()["runs"][0]
+    assert listed["concepts"] == len(session.concepts)
+
+    # A completed run can't be started again, and an unknown one doesn't exist
+    assert client.post(f"/runs/{run['id']}/start").status_code == 409
+    assert client.post("/runs/missing/start").status_code == 404
+
+
+def test_a_failed_run_can_be_started_again(client, fake_run, monkeypatch):
+    run = create_draft(client)
+    working_synthesize = wb.synthesize
+
+    async def broken_synthesize(**kwargs):
+        raise RuntimeError("the model is down")
+
+    monkeypatch.setattr(wb, "synthesize", broken_synthesize)
+    job = start_and_wait(client, run["id"])
+    assert (job["status"], job["error"]) == ("Failed", "the model is down")
+
+    monkeypatch.setattr(wb, "synthesize", working_synthesize)
+    assert start_and_wait(client, run["id"])["status"] == "Completed"
+    assert saved_session(client, run["id"]).results
