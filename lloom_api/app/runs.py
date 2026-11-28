@@ -19,7 +19,7 @@ from app.db import (
     transaction,
     update_run_draft,
 )
-from app.jobs import job_response, now
+from app.jobs import RunNotStartable, job_response, now
 
 router = APIRouter(tags=["runs"])
 
@@ -210,6 +210,39 @@ def update_draft_run(run_id: str, body: RunRequest, request: Request):
         )
         run = run_response(connection, get_run(connection, run_id))
     return run
+
+
+# Starts a Draft run, or retries a Failed or Cancelled one from the beginning
+# (the session is only saved when a job succeeds, so it is still the draft's).
+# The job generates the concepts, then scores every one of them.
+@router.post("/runs/{run_id}/start")
+def start_run(run_id: str, request: Request):
+    db_path = request.app.state.db_path
+
+    # Runs later, in the worker thread
+    async def work(session, progress):
+        # Read here, not in the route: by now the run is claimed, so its settings
+        # can no longer be edited
+        with transaction(db_path) as connection:
+            run = get_run(connection, run_id)
+        config = json.loads(run["config_json"])
+
+        # debug=False: otherwise LLooM stops to ask "Proceed? (y/n)"
+        await session.gen(
+            params=json.loads(run["params_json"]),
+            **params_for_run(config),
+            debug=False,
+            progress=progress,
+        )
+        await session.score(score_all=True, debug=False, progress=progress)
+
+    try:
+        job_id = request.app.state.job_manager.submit(run_id, work)
+    except RunNotStartable as error:
+        raise HTTPException(409, str(error)) from error
+    except ValueError as error:
+        raise HTTPException(404, "Run not found.") from error
+    return {"jobId": job_id}
 
 
 @router.get("/runs/{run_id}")
