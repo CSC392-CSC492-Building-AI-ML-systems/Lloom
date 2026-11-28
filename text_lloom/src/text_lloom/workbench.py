@@ -20,12 +20,12 @@ if __package__ is None or __package__ == '':
     # uses current directory visibility
     from concept_induction import *
     from concept import Concept
-    from llm import Model, EmbedModel, OpenAIModel, OpenAIEmbedModel, build_models, read_env_settings
+    from llm import Model, EmbedModel, OpenAIModel, OpenAIEmbedModel, build_models, read_env_settings, models_from_env
 else:
     # uses current package visibility
     from .concept_induction import *
     from .concept import Concept
-    from .llm import Model, EmbedModel, OpenAIModel, OpenAIEmbedModel, build_models, read_env_settings
+    from .llm import Model, EmbedModel, OpenAIModel, OpenAIEmbedModel, build_models, read_env_settings, models_from_env
 
 # WORKBENCH class ================================
 def has_price(model):
@@ -47,39 +47,16 @@ class lloom:
     ):
         self.debug = debug  # Whether to run in debug mode
 
-        # If LLM_BASE_URL is set, models that are not specified use that OpenAI-compatible API
-        # (ex: Gemini, Ollama). The settings are read from environment variables (see read_env_settings).
-        if None in (distill_model, cluster_model, synth_model, score_model):
-            env_settings = read_env_settings(os.environ)
-            if env_settings is not None:
-                env_models = build_models(env_settings)
-                distill_model = distill_model or env_models["distill_model"]
-                cluster_model = cluster_model or env_models["cluster_model"]
-                synth_model = synth_model or env_models["synth_model"]
-                score_model = score_model or env_models["score_model"]
-
-        # Add defaults if distill_model, etc. are not specified
-        def get_environ_api_key():
-            if "OPENAI_API_KEY" not in os.environ:
-                raise Exception("API key not found. Please set the OPENAI_API_KEY environment variable by running: `os.environ['OPENAI_API_KEY'] = 'your_key'`")
-            return os.environ.get("OPENAI_API_KEY")
-
-        if distill_model is None:
-            distill_model = OpenAIModel(
-                name="gpt-4o-mini", api_key=get_environ_api_key()
-            )
-        if cluster_model is None:
-            cluster_model = OpenAIEmbedModel(
-                name="text-embedding-3-large", api_key=get_environ_api_key()
-            )
-        if synth_model is None:
-            synth_model = OpenAIModel(
-                name="gpt-4o", api_key=get_environ_api_key()
-            )
-        if score_model is None:
-            score_model = OpenAIModel(
-                name="gpt-4o-mini", api_key=get_environ_api_key()
-            )
+        models = models_from_env(os.environ, {
+            "distill_model": distill_model,
+            "cluster_model": cluster_model,
+            "synth_model": synth_model,
+            "score_model": score_model,
+        })
+        distill_model = models["distill_model"]
+        cluster_model = models["cluster_model"]
+        synth_model = models["synth_model"]
+        score_model = models["score_model"]
 
         # Assign models for each operator
         self.distill_model = distill_model

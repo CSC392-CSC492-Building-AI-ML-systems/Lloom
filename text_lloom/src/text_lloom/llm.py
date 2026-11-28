@@ -99,6 +99,37 @@ class OpenAIEmbedModel(EmbedModel):
 
 # MODEL CONFIG HELPERS ================================
 
+# Keep the notebook's default mix in one place. Embedding is not a chat model.
+DEFAULT_MODEL_NAMES = {
+    "distill_model": "gpt-4o-mini",
+    "cluster_model": "text-embedding-3-large",
+    "synth_model": "gpt-4o",
+    "score_model": "gpt-4o-mini",
+}
+
+
+def default_models(api_key, base_url=None, models=None):
+    result = dict(models or {})
+    for role, name in DEFAULT_MODEL_NAMES.items():
+        if result.get(role) is None:
+            model_class = OpenAIEmbedModel if role == "cluster_model" else OpenAIModel
+            result[role] = model_class(name=name, api_key=api_key, base_url=base_url)
+    return result
+
+
+# Fill only missing roles, preserving explicit notebook models and existing env behavior.
+def models_from_env(env, models=None):
+    result = {role: (models or {}).get(role) for role in DEFAULT_MODEL_NAMES}
+    if not any(model is None for model in result.values()):
+        return result
+    settings = read_env_settings(env)
+    if settings is not None:
+        env_models = build_models(settings)
+        return {role: model or env_models[role] for role, model in result.items()}
+    if "OPENAI_API_KEY" not in env:
+        raise Exception("API key not found. Please set the OPENAI_API_KEY environment variable by running: `os.environ['OPENAI_API_KEY'] = 'your_key'`")
+    return default_models(env.get("OPENAI_API_KEY"), models=result)
+
 # Parses a "a,b" setting into a pair of numbers, ex: "1000,0" -> (1000, 0)
 # - text: str, the raw value (ex: from an environment variable)
 # - var_name: str, name of the setting, used in error messages

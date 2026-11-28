@@ -1,6 +1,9 @@
 import asyncio
 import pickle
 import threading
+from types import SimpleNamespace
+
+import pytest
 
 from app.db import (
     create_dataset,
@@ -15,6 +18,8 @@ from app.db import (
     transaction,
 )
 from app.jobs import JobManager, cancel_job
+from app.jobs import JobCancelled
+from app.settings import close_models
 
 
 TIMESTAMP = "2026-11-22T12:00:00Z"
@@ -267,3 +272,58 @@ def test_cancelling_a_queued_job_cancels_it_at_once_and_leaves_a_restarted_run_a
     # While the restarted job waited, its run still said Pending. The old cancelled
     # job must not have set it back to Cancelled.
     assert run_2_status == ["Pending"]
+
+
+@pytest.mark.parametrize("outcome", ["success", "failure", "cancel", "load_failure"])
+def test_owned_models_close_in_work_loop_on_every_exit(tmp_path, monkeypatch, outcome):
+    path = make_database(tmp_path)
+    add_run(path, "run-1")
+    seen = {"closed": []}
+
+    class Client:
+        async def close(self):
+            seen["closed"].append(asyncio.get_running_loop())
+
+    def factory():
+        seen["loop"] = asyncio.get_running_loop()
+        return {role: SimpleNamespace(client=Client()) for role in MODELS}
+
+    # Like LLooM, the saved fake session excludes clients.
+    monkeypatch.setattr(FakeSession, "get_pkl_str", lambda session: pickle.dumps(FakeSession(session.label)))
+    if outcome == "load_failure":
+        def bad_load(*args):
+            raise ValueError("unreadable session")
+        monkeypatch.setattr("app.jobs.load_session", bad_load)
+
+    async def work(session, progress):
+        assert asyncio.get_running_loop() is seen["loop"]
+        if outcome == "failure":
+            raise ValueError("work failed")
+        if outcome == "cancel":
+            raise JobCancelled()
+
+    manager = JobManager(path, factory, close_models=close_models)
+    job_id = manager.submit("run-1", work)
+    manager.shutdown()
+    assert len(seen["closed"]) == 4
+    assert all(loop is seen["loop"] for loop in seen["closed"])
+    expected = {"success": "Completed", "failure": "Failed", "cancel": "Cancelled", "load_failure": "Failed"}
+    assert read_state(path, job_id, "run-1")[0]["status"] == expected[outcome]
+
+
+def test_injected_job_clients_are_not_closed(tmp_path, monkeypatch):
+    path = make_database(tmp_path)
+    add_run(path, "run-1")
+    closed = []
+    class Client:
+        def close(self):
+            closed.append(True)
+    models = {role: SimpleNamespace(client=Client()) for role in MODELS}
+    monkeypatch.setattr(FakeSession, "get_pkl_str", lambda session: pickle.dumps(FakeSession(session.label)))
+    async def work(session, progress):
+        pass
+    manager = JobManager(path, lambda: models)
+    job_id = manager.submit("run-1", work)
+    manager.shutdown()
+    assert read_state(path, job_id, "run-1")[0]["status"] == "Completed"
+    assert not closed

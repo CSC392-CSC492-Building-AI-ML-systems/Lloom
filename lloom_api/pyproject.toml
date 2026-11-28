@@ -11,6 +11,7 @@ requires-python = ">=3.10"
 # text_lloom isn't listed (pip can't use relative paths); install it with pip install -e ./text_lloom
 dependencies = [
     "fastapi>=0.110",
+    "pydantic>=2,<3",
     "uvicorn>=0.29",
     "python-multipart>=0.0.9",
     "pandas>=2.2",

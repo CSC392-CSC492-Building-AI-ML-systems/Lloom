@@ -1,14 +1,19 @@
 # B5: draft runs, their cost estimate, and reading a run back
 # B7: starting a run (generate, then score)
+import asyncio
 import pickle
 import time
+from functools import partial
+from types import SimpleNamespace
 
 import pytest
 import text_lloom.workbench as wb
 from fastapi.testclient import TestClient
 
 from app.db import create_dataset, create_project, get_run, transaction, update_run_state, update_run_status
-from app.main import create_app
+from app.main import create_app, get_models
+from app.settings import close_models
+from app.runs import request_draft
 
 TIMESTAMP = "2026-11-26T12:00:00+00:00"
 CSV = b"doc_id,text,rating\n1,The delivery was late.,1\n2,Great food.,5\n3,Rude staff and cold food.,2\n"
@@ -185,3 +190,49 @@ def test_a_failed_run_can_be_started_again(client, fake_run, monkeypatch):
     monkeypatch.setattr(wb, "synthesize", working_synthesize)
     assert start_and_wait(client, run["id"])["status"] == "Completed"
     assert saved_session(client, run["id"]).results
+
+
+@pytest.mark.parametrize("model", ["default", "gpt-4o-mini"])
+def test_saved_settings_are_used_for_drafts_and_background_runs(client, fake_run, model):
+    app = client.app
+    app.state.owns_models = True
+    app.state.get_models = partial(get_models, app.state.db_path)
+    app.state.job_manager.get_models = app.state.get_models
+    app.state.job_manager.close_models = close_models
+    response = client.put("/settings/models", json={"provider": "openai", "model": model, "apiKey": "dummy-merge-test"})
+    assert response.status_code == 200
+    run = create_draft(client)
+    assert run["estimatedCost"] > 0
+    assert client.patch(f"/runs/{run['id']}", json=config(targetConcepts="8")).status_code == 200
+    assert start_and_wait(client, run["id"])["status"] == "Completed"
+    assert client.get(f"/runs/{run['id']}").json()["model"] == {"provider": "openai", "model": model}
+
+
+@pytest.mark.parametrize("owned, fails", [(True, False), (True, True), (False, False), (False, True)])
+def test_draft_client_cleanup_respects_ownership_and_event_loop(monkeypatch, owned, fails):
+    seen = []
+    models = {}
+
+    def factory():
+        seen.append(("create", asyncio.get_running_loop()))
+        return models
+
+    def build(*args):
+        if fails:
+            raise ValueError("estimate failed")
+        return {"draft": True}
+
+    async def close(actual):
+        assert actual is models
+        seen.append(("close", asyncio.get_running_loop()))
+
+    monkeypatch.setattr("app.runs.build_draft", build)
+    monkeypatch.setattr("app.runs.close_models", close)
+    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(get_models=factory, owns_models=owned)))
+    if fails:
+        with pytest.raises(ValueError, match="estimate failed"):
+            asyncio.run(request_draft(None, None, request))
+    else:
+        assert asyncio.run(request_draft(None, None, request)) == {"draft": True}
+    assert [event for event, _ in seen] == (["create", "close"] if owned else ["create"])
+    assert all(loop is seen[0][1] for _, loop in seen)

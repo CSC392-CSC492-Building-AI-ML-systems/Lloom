@@ -1,9 +1,13 @@
 import os
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.exceptions import RequestValidationError
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.responses import JSONResponse
 from app.db import (
     fail_interrupted_jobs,
     get_job,
@@ -12,7 +16,7 @@ from app.db import (
     transaction,
 )
 from app.jobs import JobManager, cancel_job, job_response, now
-
+from app.settings import configured_models, close_models, router as settings_router
 # lloom_api/lloom.db, independent of the current directory
 DEFAULT_DB_PATH = Path(__file__).resolve().parent.parent / "lloom.db"
 
@@ -20,10 +24,12 @@ DEFAULT_DB_PATH = Path(__file__).resolve().parent.parent / "lloom.db"
 FRONTEND_ORIGINS = ["http://localhost:3000"]
 
 
-# Where jobs get their LLM models. B4 (model settings) will build them from the
-# saved settings. Until then a job that needs them fails with this message.
-def get_models() -> dict:
-    raise NotImplementedError("Model settings are not set up yet (B4)")
+# Still callable without arguments; app instances bind their own database path.
+def get_models(db_path: str | None = None) -> dict:
+    return configured_models(db_path or os.environ.get("LLOOM_DB_PATH", str(DEFAULT_DB_PATH)))
+
+
+_default_get_models = get_models
 
 
 # get_models is a parameter so tests (and later B7) can hand in fake models
@@ -34,6 +40,7 @@ def create_app(get_models: Callable[[], dict] = get_models) -> FastAPI:
     from app.projects import router as projects_router
 
     app.include_router(projects_router)
+    app.include_router(settings_router)
 
     # Draft run routes
     from app.runs import router as runs_router
@@ -47,11 +54,20 @@ def create_app(get_models: Callable[[], dict] = get_models) -> FastAPI:
     )
 
     app.state.db_path = os.environ.get("LLOOM_DB_PATH", str(DEFAULT_DB_PATH))
+    app.state.owns_models = get_models is _default_get_models
+    app.state.get_models = partial(get_models, app.state.db_path) if app.state.owns_models else get_models
     # On app.state so routes can reach it later (B7 calls submit)
-    app.state.job_manager = JobManager(app.state.db_path, get_models)
-    
-    # Routes that build a session (B5 draft runs) get their models from here
-    app.state.get_models = get_models
+    app.state.job_manager = JobManager(
+        app.state.db_path, app.state.get_models,
+        close_models=close_models if app.state.owns_models else None,
+    )
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(request, error):
+        if request.url.path.rstrip("/") in {"/settings/models", "/settings/models/test"}:
+            # SecretStr does not protect invalid input in FastAPI's error payload.
+            return JSONResponse(status_code=422, content={"detail": "Invalid model settings. Use provider openai, a registered chat model and a string apiKey."})
+        return await request_validation_exception_handler(request, error)
 
     @app.on_event("startup")
     def create_database():

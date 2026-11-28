@@ -1,3 +1,4 @@
+import asyncio
 import io
 import json
 import sqlite3
@@ -21,6 +22,7 @@ from app.db import (
     update_run_draft,
 )
 from app.jobs import RunNotStartable, job_response, now
+from app.settings import close_models
 
 router = APIRouter(tags=["runs"])
 
@@ -124,6 +126,17 @@ def build_draft(config: RunRequest, dataset: sqlite3.Row, models: dict) -> dict[
     }
 
 
+# Construct and close backend-owned clients in the same event loop. Injected
+# factories retain ownership, just as they do in the background worker.
+async def request_draft(config: RunRequest, dataset: sqlite3.Row, request: Request) -> dict[str, Any]:
+    models = request.app.state.get_models()
+    try:
+        return build_draft(config, dataset, models)
+    finally:
+        if request.app.state.owns_models:
+            await close_models(models)
+
+
 # The frontend's RunCosts, in US dollars. Both are None without a priced estimate:
 # a model with no price records a cost of 0. actualCost is written by B7.
 def run_costs(run: sqlite3.Row) -> dict[str, float | None]:
@@ -167,7 +180,7 @@ def create_draft_run(project_id: str, body: RunRequest, request: Request):
         if errors:
             raise HTTPException(422, errors)
 
-        draft = build_draft(body, dataset, request.app.state.get_models())
+        draft = asyncio.run(request_draft(body, dataset, request))
         n = len(list_runs_for_project(connection, project_id)) + 1
         run_id = uuid4().hex
         time = now()
@@ -200,7 +213,7 @@ def update_draft_run(run_id: str, body: RunRequest, request: Request):
         if errors:
             raise HTTPException(422, errors)
 
-        draft = build_draft(body, dataset, request.app.state.get_models())
+        draft = asyncio.run(request_draft(body, dataset, request))
         update_run_draft(
             connection,
             run_id=run_id,
