@@ -5,6 +5,7 @@ text_lloom/.venv/
 __pycache__/
 # lloom_api local SQLite database
 lloom_api/*.db
+lloom_api/*.db.bak
 
 # Environment
 .env

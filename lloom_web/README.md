@@ -1,6 +1,6 @@
 # LLooM Web
 
-Home, Create Project, and UUID project workspaces now use FastAPI. Run creation/execution, model settings, results, and Add Dataset remain unconnected.
+Home, Create Project, and UUID project workspaces now use FastAPI. Run creation/execution and results remain unconnected. Model settings use FastAPI; Add Dataset remains disabled for backend projects.
 
 Copy `.env.example` to `.env.local` in this directory. `LLOOM_API_BASE_URL` defaults to `http://localhost:8000`; restart Next.js after changing it. The example is versioned and local overrides are ignored. Start FastAPI separately using `../lloom_api/README.md`.
 
@@ -34,7 +34,7 @@ Open http://localhost:3000. The script is `next dev`, without a custom port; if 
 npm run check   # ESLint, TypeScript, source formatting
 npm run build   # Production build
 npm run start   # Serve the production build
-node --test tests/api.test.mjs # API contracts, multipart forwarding, errors, timeouts
+npm test       # Offline settings contracts, safety, model registry and fixture costs
 ```
 
 Individual checks: `npm run lint`, `npm run typecheck`, `npm run format:check`. `npm run format` formats `src/**/*.{ts,tsx,css}`; these formatting scripts do not cover README Markdown. Use `npm ci` for locked dependencies, or `npm install` when intentionally updating them.
@@ -49,7 +49,7 @@ Individual checks: `npm run lint`, `npm run typecheck`, `npm run format:check`. 
 | Configure Run | `/projects/[projectId]/runs/new` | Defaults, or `?draft=run-3` in project 1 |
 | Review Run | `/projects/[projectId]/runs/new/review` | Current configuration; direct access loads defaults or requested draft |
 | Run Progress | `/projects/[projectId]/runs/[runId]/progress` | Completed fixture, explicit preview, or temporary run |
-| API & Model Settings | `/settings/models` | Simulated test and page-local settings |
+| API & Model Settings | `/settings/models` | Effective model metadata, persistent settings, bounded connection tests |
 | Concept Explorer | `/projects/[projectId]/runs/[runId]/results` | Completed supported run |
 | Concept Details | `/projects/[projectId]/runs/[runId]/results/concepts/[conceptId]` | Concept in that run |
 | Document Details | Concept Details plus `?document=[documentId]` | Modal; not a separate route |
@@ -138,7 +138,7 @@ Runs started from Review receive temporary `sim-*` URLs. Obtain those by startin
 
 For a predictable failure during first-round synthesis, use the Failure progress preview. The failure reason appears in Current Activity. Failed and cancelled runs offer **Retry**, which opens a confirmation with the estimated cost and real-run charge warning. **Confirm Retry** preserves the run ID and configuration, clears progress/error, and restarts from Distill; dismissing the dialog changes nothing. This deterministic preview fails again on every attempt; no backend job is submitted or charges incurred. Cancellation still stops an active simulation. Frontend guards prevent duplicate confirmations; Phase 2 must also enforce duplicate-request protection server-side.
 
-API & Model Settings offers OpenAI with **LLooM default (recommended)** (`default`), GPT-4o (`gpt-4o`), and GPT-4o mini (`gpt-4o-mini`). LLooM default uses GPT-4o for synthesis/review and GPT-4o mini for distillation/scoring; explicit choices apply to all chat-model stages. Embeddings stay `text-embedding-3-large`. Test Connection remains simulated: `demo-fail-not-a-real-api-key` demonstrates failure. Settings stay page-local and do not change execution fixtures or existing run snapshots.
+API & Model Settings uses the backend's effective configuration and supports the recommended default, GPT-4o, and GPT-4o mini. Test Connection is independent of Save Settings. Existing fixture run snapshots and simulated execution remain illustrative and are not connected to saved settings. See the integration and verification section below.
 
 ### File selection and error demo
 
@@ -152,19 +152,19 @@ The backend validates every upload again. Errors with a unique explicit filename
 
 Add Dataset is disabled in backend workspaces with an explanatory message. Explicit fixture workspaces keep their demonstration: local validation runs, but submission sends no request and changes no dataset list.
 
-### Dataset validation tests
+### Automated and browser validation
 
 ```bash
-node --test tests/api.test.mjs tests/dataset-validation.test.mjs
+npm test
 ```
 
-The pandas comparison test calls the actual backend validation functions without opening a database. It uses `text_lloom/.venv`, or `LLOOM_TEST_PYTHON` if set, and skips when that interpreter is unavailable. Browser/live tests use a separate FastAPI process with `LLOOM_DB_PATH` pointing at an isolated database. No development projects need to be changed.
+Browser/live tests use a separate FastAPI process with `LLOOM_DB_PATH` pointing at an isolated database. No development projects need to be changed.
 
 ## 7. Current Limitations
 
 - **Illustrative execution:** UUID workspaces show uploaded data; explicit demo routes and generated results remain fictional fixtures. No backend analysis is connected. Execution uses demo timing; seeds and model selections do not generate real results. Some configurations, such as survey `follow_up`, have no result preview.
-- **Temporary state:** Configuration edits, simulated runs, and model settings are held in memory. Refreshing resets them; leaving the project discards its temporary runs. Completed fixture results remain directly accessible.
-- **Unimplemented operations:** Run creation/execution/results, project settings, Run Settings, Outlier Details, authentication, and advanced model settings are not connected. Add Dataset is disabled for backend projects and provides a locally validated selection preview in fixture projects. Connection tests are simulated; API keys are never sent or persisted, and model settings apply only on that page.
+- **Temporary state:** Run configuration edits and simulated runs are held in memory. Refreshing resets them; leaving the project discards its temporary runs. Completed fixture results remain directly accessible.
+- **Unimplemented operations:** Run creation/execution/results, project settings, Run Settings, Outlier Details, authentication, and advanced model settings are not connected. Add Dataset is disabled for backend projects and provides a locally validated selection preview in fixture projects. Model settings persist through FastAPI; connection testing is independent of saving. The Advanced tab remains unavailable.
 - **Result access:** Only completed, supported runs have results. Unknown IDs are rejected, and empty project 3 cannot start a valid run. Historical completed-run progress summaries use illustrative configuration defaults.
 
 ## 8. Development Notes
@@ -182,3 +182,114 @@ The pandas comparison test calls the actual backend validation functions without
 Run `npm run check` and `npm run build` before review. When routes or fixtures change, update the demo examples and verify direct links in a fresh browser session, plus the simulated workflow.
 
 See [AGENTS.md](./AGENTS.md) for conventions and [Figma](https://www.figma.com/design/ZD63PswmLrGbgtIn4OulsL/LLooM-Web-UI-Design) for visual references.
+
+
+## Model settings integration (Phase 2.2 / 2.3)
+
+The existing form retrieves fresh metadata on activation through `GET /api/settings/models`.
+The two narrow Next.js handlers forward GET/PUT and POST test requests using the existing
+server-only API client and `LLOOM_API_BASE_URL`. Requests/responses use `no-store`; no public
+backend URL, automatic retries, or additional application dependencies are introduced.
+
+The key input starts empty. **Credential configured** uses `hasKey` and does not identify
+where the credential comes from. Blank saves preserve stored UI keys only. With only an
+environment key, a blank save fails beside the key input; enter a new key to save UI settings.
+Developer providers/models/base URLs appear read-only, with **Configure OpenAI instead** and
+**Return to effective configuration**; switching alone does not persist anything.
+
+Unchanged effective configurations are tested without a body. Edited OpenAI configurations
+are tested with their unsaved values. Testing never saves settings. Editing clears old test
+feedback; failed saves preserve input, and successful saves clear/remask the key. Keys are
+sent only in request bodies and are never logged or stored in browser storage. The backend
+stores saved UI credentials in its local SQLite database. Only allowlisted error messages
+are displayed. The server-side probe timeout is 15 seconds and the browser timeout is 20,
+allowing the backend's bounded 10-second call to finish. Aborting a browser request does not
+guarantee cancellation of a provider call already started by the backend.
+
+Selectable names (default, GPT-4o, and GPT-4o mini) are centralized in `src/fixtures/models.ts` and checked as a subset of chat entries
+in `text_lloom/src/text_lloom/llm_openai.py`. There is no model-list endpoint; registry changes
+require reviewing the UI subset and contract test. Registry metadata does not guarantee provider availability. Previously saved legacy names remain displayed without changing persisted settings; choose an offered model to save changes. Default selection remains unchanged. No prices,
+rate limits, or tokenizer metadata are duplicated. Model migration is a separate backend task.
+
+Project-run fixtures no longer carry costs. Illustrative historical costs are resolved by
+`getFixtureRunCosts` separately; simulations retain their own nullable costs. Backend summary
+cost fields are ignored. Real `GET /runs/{id}` cost retrieval is deferred until run-screen
+integration. Backend projects still have no run actions or Add Dataset workflow.
+
+### Reproducible verification
+
+From `lloom_web`, after `npm ci`:
+
+```powershell
+npm.cmd test
+npm.cmd run check
+npm.cmd run build
+```
+
+Tests use Node's runner and the installed TypeScript compiler, not a new test framework.
+The source loader replaces `server-only` and NextResponse only in Node unit tests; the real
+Next.js boundaries and Route Handlers are also exercised by the build and browser checks.
+
+For browser/live checks, start the isolated test backend from the repository root:
+
+```powershell
+.\text_lloom\.venv\Scripts\python.exe lloom_web/tests/settings_backend.py
+```
+
+This clears model environment configuration in its own process, uses a temporary database,
+and mocks provider completions while blocking HTTP provider transports. It does not load
+`.env` or open the development database. Wait for the Uvicorn ready message. In another
+terminal, from `lloom_web`, use the production build:
+
+```powershell
+$env:LLOOM_API_BASE_URL = 'http://127.0.0.1:8001'
+npm.cmd run start -- --port 3001
+```
+
+`tests/run-browser.mjs` uses an existing Playwright installation and Chromium. If Playwright
+is not installed, install it into a separate temporary tools directory (no project dependency
+or lockfile changes), then install its browser:
+
+```powershell
+$browserTools = Join-Path $env:TEMP 'lloom-browser-tools'
+npm.cmd install --prefix $browserTools --no-save --package-lock=false playwright
+$env:PLAYWRIGHT_MODULE = Join-Path $browserTools 'node_modules/playwright'
+node (Join-Path $env:PLAYWRIGHT_MODULE 'cli.js') install chromium
+node tests/run-browser.mjs
+node tests/run-browser.mjs --live
+```
+
+The default browser suite uses controlled responses. `--live` exercises actual FastAPI
+settings/persistence plus CSV/JSON project uploads, workspace/Recents navigation, and fixture
+regressions; only provider calls are mocked. Run live tests only against the isolated backend.
+They intentionally create test projects there. Ctrl+C stops the helper and releases its
+temporary database. No development project needs modification or deletion.
+
+For environment cases, restart the helper with `--environment` or `--developer` (each starts
+a fresh temporary database), wait for readiness, then run the browser command with the same
+flag. These cover environment-only blank-key rejection and developer read-only/restoration.
+Backend settings regressions can be run from the root with the backend virtualenv:
+
+```powershell
+$env:PYTHONPATH = "$PWD/lloom_api/tests"
+$env:TIKTOKEN_CACHE_DIR = "$PWD/.playwright-mcp/b4-token-cache"
+.\text_lloom\.venv\Scripts\python.exe -m pytest -p offline lloom_api/tests/test_settings.py -q
+git diff --check
+```
+
+For manual verification against your running backend, open `/settings/models`, confirm the
+empty key field and credential status, save an OpenAI model/key, refresh, then change the
+model and save with a blank key. Test edited values before saving and confirm that reloading
+restores persisted settings. For provider testing without real requests, use the isolated
+helper above and `dummy-only` (success) or `dummy-rejected` (sanitized failure). Never use
+real credentials for automated verification.
+
+
+Saved-credential regression: with port 8001 free and the production frontend on 3001
+pointed at 8001, run `node tests/run-browser.mjs --persistence`. The runner starts its own
+isolated backend, saves `dummy-only`, tests after navigation and reload, and tests a model
+change with a blank key. It then restarts the backend process against the same temporary
+SQLite file and repeats without saving a new key first. Provider completions strictly
+require the expected dummy credential. The runner stops its child processes and removes
+only its own temporary directory. `LLOOM_TEST_PYTHON` can override the test interpreter.
+No existing backend server should be running on port 8001 for this command.

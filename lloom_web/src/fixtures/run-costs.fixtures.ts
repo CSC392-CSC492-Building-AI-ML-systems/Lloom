@@ -1,6 +1,15 @@
+import type { RunCosts } from "./run-costs";
 import { projectFixtures } from "./projects";
 import { createDefaultConfiguration } from "@/app/projects/[projectId]/runs/new/configure-run.fixtures";
 import type { RunConfiguration } from "@/app/projects/[projectId]/runs/new/run-configuration";
+
+// Historical fixture metadata is deliberately separate from project summaries.
+export function getFixtureRunCosts(projectId: string, runId: string): RunCosts {
+    return {
+        estimatedCost: projectId === "1" && runId === "run-3" ? 0.42 : null,
+        actualCost: null,
+    };
+}
 
 // Illustrative whole-run totals, NOT pricing calculations or real model estimates.
 // A value belongs to one exact configuration; edits without a matching fixture return null.
@@ -19,7 +28,7 @@ const estimates = projectFixtures.flatMap((project) => [
             ? [
                   {
                       configuration: run.configuration,
-                      estimatedCost: run.estimatedCost,
+                      estimatedCost: getFixtureRunCosts(project.id, run.id).estimatedCost,
                   },
               ]
             : [],

@@ -3,7 +3,7 @@ import { previewConceptCount } from "@/fixtures/run-results.fixtures";
 import type { RunConfiguration } from "./new/run-configuration";
 import { createDefaultConfiguration, fixtureModelSettings } from "./new/configure-run.fixtures";
 import type { RunCosts } from "@/fixtures/run-costs";
-import { getFixtureEstimatedCost } from "@/fixtures/run-costs.fixtures";
+import { getFixtureEstimatedCost, getFixtureRunCosts } from "@/fixtures/run-costs.fixtures";
 import type { ModelSettings } from "@/fixtures/models";
 
 export type RunStatus = "Pending" | "Running" | "Completed" | "Failed" | "Cancelled";
@@ -234,7 +234,7 @@ export function completedFixtureRun(project: ProjectFixture, id: string) {
         name: fixture.name,
         created: fixture.created,
         concepts: fixture.concepts,
-        estimatedCost: fixture.estimatedCost,
-        actualCost: fixture.actualCost,
+        estimatedCost: getFixtureRunCosts(project.id, fixture.id).estimatedCost,
+        actualCost: getFixtureRunCosts(project.id, fixture.id).actualCost,
     };
 }
