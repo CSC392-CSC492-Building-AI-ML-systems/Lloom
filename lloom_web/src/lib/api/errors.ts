@@ -3,6 +3,7 @@ export class ApiError extends Error {
         message: string,
         public readonly kind: "http" | "connection" | "timeout" | "response",
         public readonly status?: number,
+        public readonly detail?: unknown,
     ) {
         super(message);
         this.name = "ApiError";

@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { Suspense } from "react";
-import { notFound } from "next/navigation";
-import { getProjectFixture } from "@/fixtures/projects";
+import { getDemoProject } from "../../project-data";
 import RunConfigurationProvider from "./RunConfigurationProvider";
 
 export default async function NewRunLayout({
@@ -12,8 +11,8 @@ export default async function NewRunLayout({
     params: Promise<{ projectId: string }>;
 }) {
     const { projectId } = await params;
-    const project = getProjectFixture(projectId);
-    if (!project) notFound();
+    const project = getDemoProject(projectId);
+    if (!project) return children;
     return (
         <Suspense fallback={<p className="p-6">Loading run configuration...</p>}>
             <RunConfigurationProvider key={projectId} project={project}>

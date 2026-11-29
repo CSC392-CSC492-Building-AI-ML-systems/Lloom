@@ -64,21 +64,13 @@ export default function ProjectWorkspace({
                         <Settings size={18} aria-hidden="true" />
                         Project Settings
                     </button>
-                    {demo ? (
-                        <Link
-                            href={`/projects/${project.id}/runs/new`}
-                            className={`flex min-h-[46px] min-w-[154px] items-center justify-center rounded-[9px] bg-primary px-4 text-[15px] font-medium text-on-primary hover:opacity-90 ${focusClass}`}
-                        >
-                            New Run
-                        </Link>
-                    ) : (
-                        <button
-                            disabled
-                            className="flex min-h-[46px] min-w-[154px] items-center justify-center rounded-[9px] bg-primary px-4 text-[15px] font-medium text-on-primary opacity-50"
-                        >
-                            New Run
-                        </button>
-                    )}
+                    <Link
+                        prefetch={false}
+                        href={`/projects/${project.id}/runs/new`}
+                        className={`flex min-h-[46px] min-w-[154px] items-center justify-center rounded-[9px] bg-primary px-4 text-[15px] font-medium text-on-primary hover:opacity-90 ${focusClass}`}
+                    >
+                        New Run
+                    </Link>
                 </div>
             </div>
             <div className="grid gap-6 sm:grid-cols-3">
@@ -238,7 +230,7 @@ export default function ProjectWorkspace({
             <p className="text-xs text-content-secondary">
                 {demo
                     ? "Fixture project preview — datasets and runs are illustrative. Nothing is uploaded or executed."
-                    : "Run creation, execution, and results are not connected yet. Adding datasets to existing projects is not yet supported."}
+                    : "Draft runs and estimates are saved. Execution and results integration will follow separately. Adding datasets to existing projects is not yet supported."}
             </p>
             {demo && addingDataset && (
                 <AddDatasetDialog

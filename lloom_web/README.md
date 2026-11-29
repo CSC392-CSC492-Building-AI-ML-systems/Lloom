@@ -1,6 +1,6 @@
 # LLooM Web
 
-Home, Create Project, and UUID project workspaces now use FastAPI. Run creation/execution and results remain unconnected. Model settings use FastAPI; Add Dataset remains disabled for backend projects.
+Home, Create Project, and UUID project workspaces now use FastAPI. Persistent draft creation, editing, review, and backend cost estimates are connected. Execution and results remain unconnected. Model settings use FastAPI; Add Dataset remains disabled for backend projects.
 
 Copy `.env.example` to `.env.local` in this directory. `LLOOM_API_BASE_URL` defaults to `http://localhost:8000`; restart Next.js after changing it. The example is versioned and local overrides are ignored. Start FastAPI separately using `../lloom_api/README.md`.
 
@@ -8,7 +8,7 @@ Creation sends multipart `name`, `description`, and repeated `files` fields thro
 
 The workspace retrieves persisted project and dataset metadata, columns, text columns, row counts, and sample rows. Only a backend 404 produces project-not-found; other failures offer reload/retry. API contracts and validation are independent of fixture types. Metadata and workspace share a request-scoped detail lookup. Recent/detail requests use `cache: "no-store"`. Home also refreshes on activation to update restored client navigations. Recent-row prefetch is disabled because detail retrieval updates `lastOpened`. There is no polling while Home stays open.
 
-Explicit demo IDs (`1`, `2`, `3`, and `fixture-project`) retain their simulated workflows. This compatibility decision is centralized in `projects/[projectId]/project-data.ts`; backend failures never select a fixture. Backend workspaces do not receive the simulation provider. New Run is disabled, and existing backend run summaries have no Resume/Progress/Results actions. Direct run/results routes remain fixture-only. Add Dataset is disabled for backend projects; explicit fixture projects retain the locally validated selection-only demonstration. Dataset details use compact disclosures within the existing cards.
+Explicit demo IDs (`1`, `2`, `3`, and `fixture-project`) retain their simulated workflows. This compatibility decision is centralized in `projects/[projectId]/project-data.ts`; backend failures never select a fixture. Backend workspaces do not receive the simulation provider. New Run opens real configuration, and Draft rows link to persistent Review pages. Non-Draft backend runs have no execution/results actions. Progress and results routes remain fixture-only. Add Dataset is disabled for backend projects; explicit fixture projects retain the locally validated selection-only demonstration. Dataset details use compact disclosures within the existing cards.
 
 Manual integration check: open Home, choose New project, enter a name/description, select CSV and/or JSON files with a text column, and submit. Inspect the UUID workspace, expand dataset previews, refresh, return using Projects or the logo, then reopen the project from Recents. Invalid uploads retain values/files for correction. The direct fixture URLs below remain available for simulation demos.
 
@@ -16,7 +16,7 @@ Manual integration check: open Home, choose New project, enter a name/descriptio
 
 LLooM Web is the Next.js 16 / React 19 frontend for Language Model-based Concept Induction: discovering and inspecting concepts in text collections. It demonstrates project workspaces, run configuration/review, simulated execution, Concept Explorer, Concept Details, and Document Details.
 
-**Run workflows and results remain illustrative demos.** Project creation and UUID workspaces use actual uploaded datasets; fixture routes use fictional data. `src/fixtures/projects.ts` defines fictional dataset metadata and sample rows; `src/fixtures/run-results.fixtures.ts` generates illustrative documents, concepts, scores, evidence, and rationales. Those results are not derived from the sample rows or a connected LLooM backend.
+**Run execution and results remain illustrative demos.** Project creation and UUID workspaces use actual uploaded datasets; fixture routes use fictional data. `src/fixtures/projects.ts` defines fictional dataset metadata and sample rows; `src/fixtures/run-results.fixtures.ts` generates illustrative documents, concepts, scores, evidence, and rationales. Those results are not derived from the sample rows or a connected LLooM backend.
 
 ## 2. Getting Started
 
@@ -47,7 +47,9 @@ Individual checks: `npm run lint`, `npm run typecheck`, `npm run format:check`. 
 | Create Project | `/projects/new` | CSV/JSON upload and persisted project creation |
 | Project Workspace | `/projects/[projectId]` | Backend UUID project or explicit fixture demo; Add Dataset is disabled for backend projects |
 | Configure Run | `/projects/[projectId]/runs/new` | Defaults, or `?draft=run-3` in project 1 |
-| Review Run | `/projects/[projectId]/runs/new/review` | Current configuration; direct access loads defaults or requested draft |
+| Fixture Review | `/projects/[projectId]/runs/new/review` | Existing fixture configuration and simulation |
+| Draft Review | `/projects/[projectId]/runs/[runId]/review` | Persisted backend draft, estimate, and Edit link; Start remains disabled |
+| Edit Draft | `/projects/[projectId]/runs/[runId]/edit` | Load saved configuration and update the same run |
 | Run Progress | `/projects/[projectId]/runs/[runId]/progress` | Completed fixture, explicit preview, or temporary run |
 | API & Model Settings | `/settings/models` | Effective model metadata, persistent settings, bounded connection tests |
 | Concept Explorer | `/projects/[projectId]/runs/[runId]/results` | Completed supported run |
@@ -163,8 +165,8 @@ Browser/live tests use a separate FastAPI process with `LLOOM_DB_PATH` pointing 
 ## 7. Current Limitations
 
 - **Illustrative execution:** UUID workspaces show uploaded data; explicit demo routes and generated results remain fictional fixtures. No backend analysis is connected. Execution uses demo timing; seeds and model selections do not generate real results. Some configurations, such as survey `follow_up`, have no result preview.
-- **Temporary state:** Run configuration edits and simulated runs are held in memory. Refreshing resets them; leaving the project discards its temporary runs. Completed fixture results remain directly accessible.
-- **Unimplemented operations:** Run creation/execution/results, project settings, Run Settings, Outlier Details, authentication, and advanced model settings are not connected. Add Dataset is disabled for backend projects and provides a locally validated selection preview in fixture projects. Model settings persist through FastAPI; connection testing is independent of saving. The Advanced tab remains unavailable.
+- **Temporary state:** Run configuration edits and simulated runs are held in memory. Refreshing resets them; leaving the project discards its temporary runs. Saved backend drafts persist. Completed fixture results remain directly accessible.
+- **Unimplemented operations:** Run execution/results, project settings, Run Settings, Outlier Details, authentication, and advanced model settings are not connected. Add Dataset is disabled for backend projects and provides a locally validated selection preview in fixture projects. Model settings persist through FastAPI; connection testing is independent of saving. The Advanced tab remains unavailable.
 - **Result access:** Only completed, supported runs have results. Unknown IDs are rejected, and empty project 3 cannot start a valid run. Historical completed-run progress summaries use illustrative configuration defaults.
 
 ## 8. Development Notes
@@ -213,8 +215,7 @@ rate limits, or tokenizer metadata are duplicated. Model migration is a separate
 
 Project-run fixtures no longer carry costs. Illustrative historical costs are resolved by
 `getFixtureRunCosts` separately; simulations retain their own nullable costs. Backend summary
-cost fields are ignored. Real `GET /runs/{id}` cost retrieval is deferred until run-screen
-integration. Backend projects still have no run actions or Add Dataset workflow.
+cost fields are ignored. Persistent draft Review reads costs from `GET /runs/{id}`. Execution and results cost displays remain deferred. Backend projects still have no run actions or Add Dataset workflow.
 
 ### Reproducible verification
 
@@ -293,3 +294,126 @@ SQLite file and repeats without saving a new key first. Provider completions str
 require the expected dummy credential. The runner stops its child processes and removes
 only its own temporary directory. `LLOOM_TEST_PYTHON` can override the test interpreter.
 No existing backend server should be running on port 8001 for this command.
+
+
+## Persistent drafts (Phase 2.4)
+
+For backend projects, **New Run** opens `/projects/{projectId}/runs/new`. Next validates the
+local editor and sends one explicit `POST /api/projects/{projectId}/runs`. Successful creation
+replaces the URL with `/projects/{projectId}/runs/{runId}/review`. **Back** opens the saved
+configuration at `/projects/{projectId}/runs/{runId}/edit`; Next PATCHes the same ID with the
+complete configuration and recalculates the backend estimate. Refreshing Review retrieves
+persisted configuration and costs; it does not read unsaved editor state or project-summary
+cost fields. Returning to the workspace refreshes its saved run list. Navigation links that
+would load project details disable prefetch to avoid incidental `lastOpened` updates.
+
+The existing cards, controls, fixture routes and simulations are preserved. Backend datasets
+supply column options and saved sample previews. Auto-generated IDs are labelled Auto in
+previews rather than inventing identifiers. Only drafts have Review actions. **Start Run**
+is disabled for backend drafts; it never starts a simulation or a backend job. Costs use the
+existing USD formatter: null is Not available, while a genuine zero is ~$0.00. Actual costs
+are not displayed as though a draft has executed. Null execution-model metadata stays
+unrecorded; effective model settings are used when execution eventually begins.
+
+Both server-only run functions and the two narrow Next mutation handlers reuse the existing
+API client. Mutations have a 60-second backend timeout, reads retain 10 seconds, and the
+browser allows 70 seconds. All requests/responses use no-store. Only known field errors cross
+the error boundary. A genuine 404 or ownership mismatch produces not-found; other retrieval
+failures offer retry, and non-Draft review/edit URLs explain why editing is unavailable.
+Inputs survive failed submissions. Pending controls and an immediate guard prevent duplicate
+submits. No mutation retries automatically. A failed/timeout POST can still have created a
+draft: check the linked project workspace before retrying. Leaving or aborting the browser
+request does not guarantee cancellation of backend work. Cancel navigation does not delete
+an existing draft. Missing/invalid model settings link to the existing settings page in a
+labelled new tab so unsaved input can remain open.
+
+### Backend limitations retained
+
+- Generation estimates do not explicitly account for synthesis rounds or the automatic-review
+  toggle. Recalculation does not guarantee a changed number. The frontend never adjusts it.
+- Model settings may change after estimation and before execution. The response has no
+  estimation-model snapshot, so current settings are not presented as historical metadata.
+- POST has no idempotency key; there is no draft-delete endpoint or automatic deletion.
+- Concurrent edits have last-write-wins behavior and no revision/ETag check.
+- Startup creates current tables but does not migrate older SQLite schemas. Development
+  databases/backups are never deleted or migrated by these frontend changes/tests.
+- Automatic IDs use `lloom_id`; backend preparation can overwrite a colliding column.
+  Preprocessing can drop missing-text rows, and a resulting empty dataset may fail estimation.
+  Draft estimates also need local NLTK/tiktoken resources. These require backend follow-up.
+- Phase 2.5 owns execution, polling, cancellation and retry. Phase 2.6 owns results/exports and
+  must introduce response types accepting absent `RunResults.provenance` and
+  `ResultGrouping.provenance`; no production provenance is invented from fixtures.
+
+### Verification
+
+`npm test` includes run-detail contracts, nullable/zero costs, numeric target normalization,
+complete create/PATCH requests, timeout configuration, ownership/status guards, and structured
+field errors. Existing settings/cost-fixture tests remain included. Run `npm run check`,
+`npm run build`, and `git diff --check` as usual.
+
+Use the backend virtualenv to start `python lloom_web/tests/settings_backend.py --drafts`
+from the repository root. Wait for readiness. This uses a fresh temporary database, dummy
+model credentials and mocked completions; provider HTTP and implicit tokenizer downloads
+are blocked. NLTK `punkt_tab` and tiktoken vocabularies must already be provisioned locally
+outside the test run. The helper defaults `TIKTOKEN_CACHE_DIR` to
+`.playwright-mcp/b4-token-cache`; an explicit environment override is respected. Missing
+resources fail offline rather than contacting a model or downloading data during a test.
+
+Point the production frontend at `http://127.0.0.1:8001` and start it on port 3001 as described
+above. With the documented Playwright setup, run:
+
+```powershell
+node tests/run-browser.mjs --drafts
+node tests/run-browser.mjs
+node tests/run-browser.mjs --live
+```
+
+The draft suite creates/uploads a real project, creates exactly one draft, refreshes/reopens
+it, edits the same ID, and compares displayed costs with actual FastAPI responses. It also
+checks missing settings, invalid columns, ownership, and fixture-seeded null/zero estimates
+and non-Draft restrictions. The `--drafts` helper exposes test-only state seeding in its own
+process/database; those routes are never added to backend application code. Field-error,
+timeout, connection-failure and delayed-response recovery scenarios use controlled frontend
+responses and are distinguished from actual estimation checks. Existing browser suites cover
+Phase 2.1-2.3 and fixture demonstrations. No OpenAI requests or API charges are involved.
+
+For manual verification against your running backend: create/open a project with a dataset,
+choose New Run, set its columns/options and click Next. Confirm the persistent Review URL
+and estimate, refresh, return to the workspace and reopen the Draft. Choose Back, edit the
+configuration and submit. Confirm the run ID and run count are unchanged and the Review
+matches the saved values. Start Run remains disabled. Use the isolated helper for automated
+or cost-free failure testing rather than changing development settings/data.
+
+For a fresh offline draft-test environment, provision the public tokenizer resources once,
+separately from the tests (these commands do not call any LLM provider):
+
+```powershell
+$env:TIKTOKEN_CACHE_DIR = "$PWD/.playwright-mcp/b4-token-cache"
+.\text_lloom\.venv\Scripts\python.exe -c "import tiktoken; tiktoken.get_encoding('cl100k_base'); tiktoken.get_encoding('o200k_base')"
+.\text_lloom\.venv\Scripts\python.exe -m nltk.downloader punkt_tab
+```
+
+From the repository root start the isolated helper with `--drafts`, wait for its ready
+message, and start the production frontend on 3001 with `LLOOM_API_BASE_URL` set to
+`http://127.0.0.1:8001` as described above. From `lloom_web`, run
+`node tests/run-browser.mjs --drafts` using the documented Playwright setup. This covers
+create -> Review -> refresh -> workspace -> reopen -> edit, checks the same ID and one
+run, and compares displayed costs with actual FastAPI responses. Null/zero pricing and
+non-Draft cases are explicitly seeded through helper-only test routes; failure recovery
+and late-response cases use controlled frontend responses. A controlled backend read
+failure also verifies the Next.js 16 `retry()` boundary refetches after recovery.
+The helper blocks external requests and downloads during the test itself.
+
+Relevant offline backend regressions (same cache/offline-plugin setup as above):
+
+```powershell
+.\text_lloom\.venv\Scripts\python.exe -m pytest -p offline lloom_api/tests/test_runs.py lloom_api/tests/test_projects.py lloom_api/tests/test_settings.py text_lloom/tests/test_a2_cost_estimates.py -q
+```
+
+Manual verification: create a project with a text dataset, open New Run, choose columns
+and a target count, then Next. Copy the persistent Review URL and refresh it. Return to
+the workspace, reopen its Draft row, choose Back, edit the target count/columns, and Next.
+Confirm the run ID and workspace run count are unchanged and Review shows saved values.
+Start Run must stay disabled. If model configuration is missing, use the labelled Model
+Settings new-tab link, configure it, then retry without re-entering the form. No draft
+creation or estimation step makes an LLM request; do not start real execution for this PR.
