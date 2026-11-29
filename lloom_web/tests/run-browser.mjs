@@ -11,7 +11,12 @@ import { verifyResults } from "./browser-results.mjs";
 
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch({
+    headless: true,
+    ...(process.env.PLAYWRIGHT_EXECUTABLE
+        ? { executablePath: process.env.PLAYWRIGHT_EXECUTABLE }
+        : {}),
+});
 try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
     const baseUrl = process.env.LLOOM_BROWSER_URL || "http://localhost:3001";

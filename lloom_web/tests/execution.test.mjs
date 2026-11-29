@@ -53,7 +53,7 @@ const deferred = () => {
 test("server run DTO strips raw errors and unexpected fields for SSR and scoped reads", async (t) => {
     const sensitive = "https://synthetic:private-synthetic-credential@example.invalid";
     const body = {
-        ...run("Failed", { ...job("Failed"), error: sensitive, rawError: sensitive }),
+        ...run("Failed", { ...job("Failed"), step: sensitive, error: sensitive, rawError: sensitive }),
         rawError: sensitive,
     };
     t.mock.method(globalThis, "fetch", async () => Response.json(body));
@@ -67,6 +67,23 @@ test("server run DTO strips raw errors and unexpected fields for SSR and scoped 
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("cache-control"), "no-store");
     assert.doesNotMatch(await response.text(), /private-synthetic|rawError/);
+});
+
+test("fixed execution failure categories remain actionable and reject appended secrets", () => {
+    const { safeExecutionError } = sourceLoader()("lib/api/execution-contract.ts");
+    const messages = [
+        "Authentication failed. Check the API key and account permissions.",
+        "The provider rejected the request due to rate or quota limits. Try again later.",
+        "Unable to connect to the provider. Check the endpoint and network.",
+        "The provider request timed out. Check the provider before retrying.",
+        "The model or API endpoint is unavailable. Check the configured model.",
+        "The provider returned an invalid response. Check provider compatibility before retrying.",
+        "Unable to construct models. Check model configuration and metadata.",
+    ];
+    for (const message of messages) {
+        assert.equal(safeExecutionError(message), message);
+        assert.doesNotMatch(safeExecutionError(`${message} private-synthetic-key`), /private-synthetic/);
+    }
 });
 
 test("raw retrieval failures cannot be logged by Next as thrown provider payloads", async (t) => {
@@ -167,7 +184,7 @@ test("job validation and safe categories never reflect arbitrary provider text",
         { step: undefined },
     ])
         assert.equal(jobFromApi({ ...job(), ...change }), undefined);
-    assert.equal(jobFromApi({ ...job(), step: "Unknown step" }).step, "Unknown step");
+    assert.equal(jobFromApi({ ...job(), step: "Unknown step" }).step, null);
     assert.match(safeExecutionError("400: No model configured"), /Open Model Settings/);
     assert.doesNotMatch(
         safeExecutionError("400: No model configured private-synthetic-credential"),

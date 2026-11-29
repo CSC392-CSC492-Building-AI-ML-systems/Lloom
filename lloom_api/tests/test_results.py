@@ -95,6 +95,20 @@ def test_evidence(client, scored_session):
     assert score(body, delivery, "1")["rationale"] == "because"
 
 
+def test_successful_result_content_is_not_sanitized_as_diagnostics(client, scored_session):
+    content = '<script>unusual text</script> Authorization: literal document content'
+    delivery = concept_id(scored_session, "Delivery")
+    scored_session.in_df.loc[0, "text"] = content
+    scored_session.concepts[delivery].summary = content
+    scored_session.results[delivery].loc[0, "rationale"] = content
+    scored_session.results[delivery].loc[0, "highlight"] = content
+    body = results(client, scored_session)
+    assert body["documents"][0]["text"] == content
+    assert next(c for c in body["concepts"] if c["id"] == delivery)["description"] == content
+    assert score(body, delivery, "1")["rationale"] == content
+    assert score(body, delivery, "1")["evidence"] == [content]
+
+
 def test_documents_and_metadata(client, scored_session):
     body = results(client, scored_session)
     assert [d["id"] for d in body["documents"]] == ["1", "2", "3", "4", "5"]

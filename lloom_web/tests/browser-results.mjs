@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 // Production Next -> settings_backend.py --results --drafts. Real B10 sessions,
 // native JobManager transitions; fake operations only, never provider I/O.
 export async function verifyResults(page, baseUrl = "http://localhost:3001") {
-    const backend = "http://127.0.0.1:8001";
+    const backend = process.env.LLOOM_TEST_BACKEND_URL || "http://127.0.0.1:8001";
     const json = async (url) => (await page.request.get(url)).json();
     const save = await page.request.put(`${baseUrl}/api/settings/models`, {
         data: { provider: "openai", model: "default", apiKey: "dummy-only" },

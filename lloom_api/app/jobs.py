@@ -1,10 +1,13 @@
 import asyncio
+import logging
 import pickle
 import uuid
 from collections.abc import Awaitable, Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import Any
+from fastapi import HTTPException
+from text_lloom.errors import ExecutionCancelled, failure_category, provider_diagnostics, safe_message, stored_error
 
 from app.db import (
     claim_run,
@@ -19,6 +22,8 @@ from app.db import (
     update_run_state,
     update_run_status,
 )
+
+logger = logging.getLogger(__name__)
 
 # What a job runs: an async function that gets the session and a progress callback
 # progress(step, done, total) is what LLooM's gen() and score() call
@@ -39,7 +44,7 @@ STAGES = {
 
 
 # Raised inside the progress callback to stop a job that was asked to cancel
-class JobCancelled(Exception):
+class JobCancelled(ExecutionCancelled):
     pass
 
 
@@ -57,10 +62,10 @@ def job_response(job) -> dict:
     return {
         "id": job["id"],
         "status": job["status"],
-        "step": job["step"],
+        "step": job["step"] if job["step"] in {*STAGES.values(), "Review"} else None,
         "done": job["done"],
         "total": job["total"],
-        "error": job["error"],
+        "error": stored_error(job["error"]),
     }
 
 
@@ -205,6 +210,7 @@ class JobManager:
         return job_id
 
     # Runs in the worker thread, when it is this job's turn
+    @provider_diagnostics
     def _work(self, job_id: str, run_id: str, fn: Work) -> None:
         # Nothing may escape this method: an exception here would vanish inside
         # the executor's Future and leave the job Running forever. Every way out
@@ -257,8 +263,12 @@ class JobManager:
             with transaction(self.db_path) as connection:
                 finish_job(connection, job_id, run_id, "Cancelled", None)
         except Exception as error:
+            message = safe_message(error)
+            if isinstance(error, HTTPException) and isinstance(error.detail, str):
+                message = stored_error(error.detail)
+            logger.warning("Execution failed (%s)", failure_category(error))
             with transaction(self.db_path) as connection:
-                finish_job(connection, job_id, run_id, "Failed", str(error))
+                finish_job(connection, job_id, run_id, "Failed", message)
 
     # Builds the progress(step, done, total) callback for one job
     def _progress(self, job_id: str) -> Progress:
@@ -273,7 +283,7 @@ class JobManager:
                     connection,
                     job_id=job_id,
                     status="Running",
-                    step=STAGES.get(step, step),
+                    step=STAGES.get(step, step if step in STAGES.values() else None),
                     done=done,
                     total=total,
                     error=None,

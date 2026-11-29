@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 
 // Production frontend on 3001 -> settings_backend.py --drafts on 8001.
 export async function verifyDrafts(page, baseUrl = "http://localhost:3001") {
+    const backend = process.env.LLOOM_TEST_BACKEND_URL || "http://127.0.0.1:8001";
     await page.goto(`${baseUrl}/projects/new`);
     await page.getByLabel("Project name *", { exact: true }).fill("Phase 2.4 isolated project");
     await page.getByLabel("Select dataset files (required)", { exact: true }).setInputFiles({
@@ -42,7 +43,7 @@ export async function verifyDrafts(page, baseUrl = "http://localhost:3001") {
     const reviewUrl = page.url();
     const runId = reviewUrl.split("/").at(-2);
     const getRun = async () =>
-        (await page.request.get(`http://127.0.0.1:8001/runs/${runId}`)).json();
+        (await page.request.get(`${backend}/runs/${runId}`)).json();
     let run = await getRun();
     assert.equal(
         await page.getByRole("button", { name: "Start Run", exact: true }).isDisabled(),
@@ -67,7 +68,7 @@ export async function verifyDrafts(page, baseUrl = "http://localhost:3001") {
         .first()
         .waitFor();
     let listing = await (
-        await page.request.get(`http://127.0.0.1:8001/projects/${projectId}`)
+        await page.request.get(`${backend}/projects/${projectId}`)
     ).json();
     assert.equal(listing.runs.length, 1);
     await page
@@ -90,7 +91,7 @@ export async function verifyDrafts(page, baseUrl = "http://localhost:3001") {
     await page.getByText(dollars(run.estimatedCost), { exact: true }).waitFor();
     await page.getByRole("link", { name: "Cancel", exact: true }).click();
     await page.waitForURL(projectUrl);
-    listing = await (await page.request.get(`http://127.0.0.1:8001/projects/${projectId}`)).json();
+    listing = await (await page.request.get(`${backend}/projects/${projectId}`)).json();
     assert.equal(listing.runs.length, 1);
     assert.equal(listing.runs[0].id, runId);
     const invalid = await page.request.patch(`${baseUrl}/api/projects/${projectId}/runs/${runId}`, {
@@ -122,13 +123,13 @@ export async function verifyDrafts(page, baseUrl = "http://localhost:3001") {
     await page.getByRole("heading", { name: "Run or project not found", exact: true }).waitFor();
 
     // Controlled stored states served by real FastAPI; never execute a run.
-    await page.request.post(`http://127.0.0.1:8001/__test__/runs/${runId}/state?cost=unavailable`);
+    await page.request.post(`${backend}/__test__/runs/${runId}/state?cost=unavailable`);
     await page.goto(reviewUrl);
     await page.getByText("Not available", { exact: true }).waitFor();
-    await page.request.post(`http://127.0.0.1:8001/__test__/runs/${runId}/state?cost=zero`);
+    await page.request.post(`${backend}/__test__/runs/${runId}/state?cost=zero`);
     await page.reload();
     await page.getByText("~$0.00", { exact: true }).waitFor();
-    await page.request.post(`http://127.0.0.1:8001/__test__/runs/${runId}/state?status=Running`);
+    await page.request.post(`${backend}/__test__/runs/${runId}/state?status=Running`);
     const nonDraft = await page.request.patch(
         `${baseUrl}/api/projects/${projectId}/runs/${runId}`,
         { data: run.configuration },
@@ -139,10 +140,10 @@ export async function verifyDrafts(page, baseUrl = "http://localhost:3001") {
 
     // Controlled frontend failures test preserved inputs and ambiguous-creation guidance.
     await page.goto(`${projectUrl}/runs/new`);
-    await page.request.post("http://127.0.0.1:8001/__test__/availability?fail=true");
+    await page.request.post(`${backend}/__test__/availability?fail=true`);
     await page.reload();
     await page.getByRole("heading", { name: "Unable to load run data", exact: true }).waitFor();
-    await page.request.post("http://127.0.0.1:8001/__test__/availability?fail=false");
+    await page.request.post(`${backend}/__test__/availability?fail=false`);
     await page.getByRole("button", { name: "Try again", exact: true }).click();
     await page.getByLabel("Target number of concepts", { exact: true }).waitFor();
     await target.fill("9");

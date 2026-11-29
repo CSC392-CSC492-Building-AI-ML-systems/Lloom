@@ -159,7 +159,7 @@ def test_a_job_that_raises_fails_and_leaves_the_saved_session_alone(tmp_path):
     job, run = read_state(path, job_id, "run-1")
 
     assert job["status"] == "Failed"
-    assert job["error"] == "the model failed"
+    assert job["error"] == "Execution failed. Check model settings and backend configuration before retrying."
     assert run["status"] == "Failed"
     assert saved_label(run) == "before"
 

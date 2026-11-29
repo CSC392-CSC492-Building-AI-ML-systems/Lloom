@@ -15,9 +15,11 @@ from functools import partial
 if __package__ is None or __package__ == '':
     # uses current directory visibility
     from llm_openai import *
+    from errors import ExecutionCancelled, SafeExecutionError, provider_diagnostics, safe_errors, safe_message
 else:
     # uses current package visibility
     from .llm_openai import *
+    from .errors import ExecutionCancelled, SafeExecutionError, provider_diagnostics, safe_errors, safe_message
 
 # MODEL CLASSES ================================
 class Model:
@@ -32,7 +34,8 @@ class Model:
         self.setup_fn = setup_fn
         self.fn = fn
         self.rate_limit = rate_limit
-        self.client = setup_fn(api_key)
+        with safe_errors("configuration"):
+            self.client = setup_fn(api_key)
         self.args = args
 
 
@@ -48,7 +51,8 @@ class EmbedModel:
         self.setup_fn = setup_fn
         self.fn = fn
         self.batch_size = batch_size
-        self.client = setup_fn(api_key)
+        with safe_errors("configuration"):
+            self.client = setup_fn(api_key)
         self.args = args
 
 
@@ -137,13 +141,13 @@ def models_from_env(env, models=None):
 def parse_pair(text, var_name, kind=float):
     parts = text.split(",")
     if len(parts) != 2:
-        raise ValueError(f"{var_name} must be two comma-separated values, like 1000,0 (got {text!r}).")
+        raise ValueError("Model metadata must be two comma-separated values, like 1000,0.")
     try:
         pair = tuple(kind(part) for part in parts)
     except ValueError:
-        raise ValueError(f"{var_name} must be two numbers of type {kind.__name__} (got {text!r}).") from None
+        raise ValueError("Model metadata must be two numbers of the required type.") from None
     if not all(math.isfinite(value) and value >= 0 for value in pair):
-        raise ValueError(f"{var_name} must be finite and not negative (got {text!r}).")
+        raise ValueError("Model metadata must be finite and not negative.")
     return pair
 
 # Builds the models LLooM uses from a settings dict (ex: read from environment variables),
@@ -203,7 +207,7 @@ def read_env_settings(env):
     if env.get("LLM_CONTEXT_WINDOW"):
         text = env["LLM_CONTEXT_WINDOW"]
         if not text.isdecimal() or int(text) < 1:
-            raise ValueError(f"LLM_CONTEXT_WINDOW must be a whole number of at least 1 (got {text!r}).")
+            raise ValueError("LLM_CONTEXT_WINDOW must be a whole number of at least 1.")
         settings["context_window"] = int(text)
     if env.get("LLM_COST"):
         settings["cost"] = parse_pair(env["LLM_COST"], "LLM_COST")
@@ -212,7 +216,7 @@ def read_env_settings(env):
     if env.get("LLM_RATE_LIMIT"):
         rate_limit = parse_pair(env["LLM_RATE_LIMIT"], "LLM_RATE_LIMIT", kind=int)
         if rate_limit[0] < 1:
-            raise ValueError(f"LLM_RATE_LIMIT must allow at least 1 request (got {env['LLM_RATE_LIMIT']!r}).")
+            raise ValueError("LLM_RATE_LIMIT must allow at least 1 request.")
         settings["rate_limit"] = rate_limit
     return settings
 
@@ -226,6 +230,8 @@ RETRYABLE_ERROR_NAMES = {"APIConnectionError", "APITimeoutError"}  # OpenAI erro
 
 # Returns True if the error is temporary and worth retrying
 def is_retryable(error):
+    if isinstance(error, SafeExecutionError):
+        return error.retryable
     if isinstance(error, (TimeoutError, ConnectionError)):  # built-in timeout or dropped connection
         return True
     status = getattr(error, "status_code", None)  # HTTP status, if the error has one
@@ -247,6 +253,7 @@ async def base_api_wrapper(cur_prompt, model):
     return res
 
 # Internal function making calls to LLM; runs a single LLM query
+@provider_diagnostics
 async def multi_query_gpt(model, prompt_template, arg_dict, batch_num=None, wait_time=None, debug=False):
     if wait_time is not None:
         if debug:
@@ -256,17 +263,19 @@ async def multi_query_gpt(model, prompt_template, arg_dict, batch_num=None, wait
     try:
         prompt = prompt_template.format(**arg_dict)  # fill in the template once; a bad template won't fix itself
     except Exception as error:
-        print(f"Warning: could not fill in prompt template ({type(error).__name__}: {error}); skipping this query")
+        print("Warning: could not fill in prompt template; skipping this query")
         return None, None  # result, tokens
 
     max_attempts = max(1, getattr(model, "max_attempts", DEFAULT_MAX_ATTEMPTS))  # always try at least once
     for attempt in range(max_attempts):
         try:
             return await base_api_wrapper(prompt, model)  # success: return (result, tokens)
+        except ExecutionCancelled:
+            raise
         except Exception as error:
             is_last_attempt = attempt == max_attempts - 1  # no tries left after this one
             if is_last_attempt or not is_retryable(error):
-                print(f"Warning: LLM call failed after {attempt + 1} attempt(s) ({type(error).__name__}: {error}); returning no result")
+                print(f"Warning: LLM call failed after {attempt + 1} attempt(s). {safe_message(error)} Returning no result.")
                 return None, None  # result, tokens
             await asyncio.sleep(backoff_delay(attempt))  # wait longer before each retry
 
@@ -302,6 +311,7 @@ async def multi_query_gpt_wrapper(prompt_template, arg_dicts, model, batch_num=N
     tokens = (in_tokens, out_tokens)
     return res_text, tokens
 
+@safe_errors()
 def get_embeddings(embed_model, text_vals):
     # Gets text embeddings
     # replace newlines, which can negatively affect performance.

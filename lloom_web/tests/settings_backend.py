@@ -45,6 +45,7 @@ parser.add_argument("--database", type=Path)
 parser.add_argument("--drafts", action="store_true")
 parser.add_argument("--execution", action="store_true")
 parser.add_argument("--results", action="store_true")
+parser.add_argument("--port", type=int, default=8001)
 args = parser.parse_args()
 if args.results:
     args.execution = True
@@ -125,7 +126,7 @@ with TemporaryDirectory(prefix="lloom-settings-browser-") as directory:
                     update_run_state(connection, run_id=run_id, generation_estimate=estimate, score_estimate=estimate,
                                      session_pickle=None, cost_so_far=None, elapsed_seconds=None, updated_at=now())
             return {"ok": True}
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=8001))
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=args.port))
 
     @app.post("/__test__/shutdown")
     def shutdown():

@@ -1,9 +1,6 @@
 import asyncio
 import inspect
-import logging
 import os
-from contextlib import contextmanager
-from contextvars import ContextVar
 from typing import Literal
 from urllib.parse import quote, urlsplit, urlunsplit
 
@@ -13,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, SecretStr, field_validator
 from app.db import get_settings, save_settings, transaction
 from text_lloom.llm import DEFAULT_MODEL_NAMES, build_models, default_models, read_env_settings
 from text_lloom.llm_openai import MODEL_INFO
+from text_lloom.errors import provider_diagnostics, quiet_provider_logs
 
 OPENAI_URL = "https://api.openai.com/v1/"
 CHAT_MODELS = {name for name, info in MODEL_INFO.items() if "context_window" in info}
@@ -102,6 +100,7 @@ def settings_response(config: dict) -> SettingsResponse:
     return SettingsResponse(provider=config["provider"], model=config["model"], hasKey=bool(key.strip()), baseUrl=base_url)
 
 
+@provider_diagnostics
 def build_configuration(config: dict) -> dict:
     if not config["api_key"].strip():
         raise HTTPException(400, "No model configured")
@@ -128,6 +127,7 @@ def supplied_configuration(body: ModelSettings, connection) -> dict:
     return {"provider": "openai", "model": body.model, "api_key": key, "base_url": OPENAI_URL}
 
 
+@provider_diagnostics
 async def close_models(models: dict) -> None:
     # Only callers that own these models call this helper. Deduplicate shared clients.
     closed = set()
@@ -145,40 +145,6 @@ async def close_models(models: dict) -> None:
         except Exception:
             # Cleanup must not hide a work error or log provider credentials.
             pass
-
-
-_testing_provider = ContextVar("testing_provider", default=False)
-
-
-class ProbeLogFilter(logging.Filter):
-    def filter(self, record):
-        return not (_testing_provider.get() and record.name.startswith(("openai", "httpx", "httpcore")))
-
-
-@contextmanager
-def quiet_provider_logs():
-    # SDK debug logs can include bodies or credential-bearing URLs. Suppress only this
-    # probe's provider logs, not concurrent application/job logs in other contexts.
-    names = {"openai", "openai._base_client", "openai._client", "httpx", "httpcore"}
-    names.update(name for name in list(logging.Logger.manager.loggerDict) if name.startswith(("openai", "httpcore", "httpx")))
-    log_filter = ProbeLogFilter()
-    loggers = [logging.getLogger(name) for name in names]
-    # Handler filters also cover provider loggers created lazily during the call.
-    handlers = set(logging.getLogger().handlers)
-    handlers.update(handler for logger in loggers for handler in logger.handlers)
-    token = _testing_provider.set(True)
-    for logger in loggers:
-        logger.addFilter(log_filter)
-    for handler in handlers:
-        handler.addFilter(log_filter)
-    try:
-        yield
-    finally:
-        for logger in loggers:
-            logger.removeFilter(log_filter)
-        for handler in handlers:
-            handler.removeFilter(log_filter)
-        _testing_provider.reset(token)
 
 
 def connection_error(error: Exception) -> str:
@@ -211,6 +177,7 @@ def write_model_settings(body: ModelSettings, request: Request):
 
 
 @router.post("/test", response_model=TestResponse)
+@provider_diagnostics
 async def test_model_settings(request: Request, body: ModelSettings | None = Body(default=None)):
     owned = True
     if body is None:

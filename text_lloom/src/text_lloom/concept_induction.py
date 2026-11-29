@@ -71,7 +71,7 @@ def json_load(s, top_level_key=None):
         cur_dict = yaml.safe_load(s_trimmed)
         return get_top_level_key(cur_dict)
     except:
-        print(f"ERROR json_load on: {s}")
+        print("WARNING: provider response could not be parsed; returning no result")
         return None
 
 def pretty_print_dict(d):
@@ -812,7 +812,7 @@ def get_score_df(res, in_df, concept, concept_id, text_col, doc_id_col, get_high
                 if doc_id is None:
                     print(
                         "get_score_df: invalid, could not resolve "
-                        f"example_id {ex['example_id']!r} for concept {concept_name!r}; "
+                        "provider example identifier; "
                         f"doc score returns to {NAN_SCORE}"
                     )
                     continue

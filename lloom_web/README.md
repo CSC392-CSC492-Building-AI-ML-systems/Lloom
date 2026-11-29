@@ -467,10 +467,11 @@ Both initial page props and scoped polling/cancellation responses use this bound
 backend retrieval errors are discarded before Next.js can log a thrown payload. No raw
 provider exceptions are forwarded or logged by the execution frontend.
 
-**Backend follow-up:** `jobs.py` persists raw exception strings, and LLooM may print raw
-provider errors. Direct FastAPI callers and backend logs remain exposed; frontend
-sanitization does not fix that risk. Real-credential execution testing is deferred until
-backend hardening. Other retained limitations: cooperative cancellation without a persisted
+**Backend hardening (#52):** execution failures now use fixed trusted messages before
+logging/persistence and again during FastAPI serialization, including legacy job errors.
+The frontend retains its independent server-side allowlist for page props and polling.
+Historical database records and external logs are not rewritten. Verification remains offline
+with fake providers; see `lloom_api/README.md` for the security contract. Other retained limitations: cooperative cancellation without a persisted
 public flag, settings changes between estimates/attempts, stale estimates, failed-attempt
 cost omissions, hardcoded provider metadata, restart-interrupted jobs becoming Failed,
 no overall progress/timing, and no old-schema migration. Existing Phase 2.4 limitations
@@ -628,9 +629,9 @@ The frontend cannot repair these without changing the contract/library:
 - Complete result collections are unpickled and returned without server pagination or
   filtering. Large payload transfer, initial validation/indexing, and initial matrix
   aggregation remain costs even though subsequent filtering is indexed.
-- Existing raw backend exception logging/persistence, model-provider metadata and cost
-  accounting limitations remain separate follow-ups. Real-credential execution testing
-  remains deferred until backend error handling is hardened.
+- Backend error sanitization is covered by #52; historical records/log archives are not
+  deleted. Model-provider metadata and cost-accounting limitations remain separate follow-ups.
+  Automated execution verification continues to use isolated fake providers only.
 
 ### Reproducible offline verification
 
