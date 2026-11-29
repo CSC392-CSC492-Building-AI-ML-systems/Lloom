@@ -51,6 +51,15 @@ deactivate
 
 ## Configure the LLM provider
 
+Execution diagnostics use fixed messages from `text_lloom.errors`; malformed model output
+and raw provider exceptions are not printed. SDK exceptions crossing the model-call boundary
+use `SafeExecutionError`, with safe category and retry eligibility only. Existing chat retries
+and missing-result behavior are retained, and embedding failures still propagate. Cooperative
+cancellation remains control flow rather than an error category. Scoped SDK/transport log
+filters do not disable unrelated application logging. Intentional notebook displays and
+successful result text, rationale and evidence remain unchanged. Custom provider functions
+must avoid printing sensitive data or logging it through unrelated loggers themselves.
+
 LLooM reads its settings from environment variables. Copy `.env.example` (in the repository root) to `.env` and fill it in:
 
 ```bash

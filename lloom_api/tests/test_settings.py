@@ -316,7 +316,8 @@ def test_other_provider_failures_are_safe_and_cleanup(client, monkeypatch, error
 
 def test_logging_suppression_is_context_local():
     import contextvars
-    log_filter = settings.ProbeLogFilter()
+    from text_lloom.errors import ProviderLogFilter
+    log_filter = ProviderLogFilter()
     record = SimpleNamespace(name="httpx")
     with settings.quiet_provider_logs():
         assert not log_filter.filter(record)

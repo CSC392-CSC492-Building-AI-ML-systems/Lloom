@@ -33,6 +33,43 @@ python -m pytest lloom_api/tests
 
 - `LLOOM_DB_PATH` (optional): where the SQLite database is stored. Defaults to `lloom_api/lloom.db`.
 
+## Execution error safety (#52)
+
+`text_lloom.errors` classifies failures into fixed authentication/permission, rate/quota,
+connection, timeout, unavailable model/endpoint, invalid response, configuration, and
+unexpected-execution messages. It does not redact or retain provider exception text.
+Job errors are sanitized before persistence and allowlisted again when serialized through
+job, run, or cancellation responses. Historical records are not rewritten; unrecognized
+historical errors display the generic execution message. Unknown diagnostic stages become
+null. Normal result text, concepts, rationale and evidence are not diagnostic fields and
+are preserved.
+
+Context-local filters protect OpenAI, httpx/httpx2 and httpcore logging during construction,
+requests, embeddings, session work and owned-client cleanup. Filters stay installed but are
+inactive outside protected contexts, so overlapping operations cannot remove each other's
+protection. Unrelated application logs and concurrent unprotected contexts remain visible.
+Configure custom logging handlers before starting work; custom providers that print or log
+through unrelated logger names must implement the same safe diagnostic contract.
+
+Unexpected request failures return a fixed 500 detail before ASGI can log a raw traceback;
+normal HTTP and validation contracts remain unchanged. Startup/shutdown failures also use
+safe exceptions. Cancellation, retry decisions, client ownership and partial/missing-score
+behavior remain unchanged. Failed chat calls can still yield missing results; sanitization
+does not make every dropped response fail the whole job.
+
+Offline security coverage is in `tests/test_security.py` and
+`text_lloom/tests/test_errors.py`, alongside the existing settings and lifecycle tests.
+Use the offline commands below with a pre-provisioned tokenizer cache. Production browser
+verification uses `lloom_web/tests/settings_backend.py --results --drafts`, temporary SQLite,
+fake operations and blocked provider transports. If port 8001 is occupied, pass `--port 8127`,
+point Next's `LLOOM_API_BASE_URL` at that server, and set `LLOOM_TEST_BACKEND_URL` for browser
+suites. `PLAYWRIGHT_EXECUTABLE` optionally selects an already-installed Chromium executable.
+Never point these tests at a development database or real credentials.
+
+Existing database records and previously collected external logs may still contain raw
+historical errors. This change does not delete them, secure arbitrary third-party logging,
+or add authentication/secret storage. No real-provider execution is part of verification.
+
 ## Model settings (B4.1)
 
 The settings router implements D1.1 B4's model-settings portion. Shared B4.2 fixtures are unchanged. No run creation/execution, results, or frontend settings integration is added here.

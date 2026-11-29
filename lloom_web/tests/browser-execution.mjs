@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 // Production Next -> isolated settings_backend.py --execution; all provider I/O blocked.
 export async function verifyExecution(page, baseUrl = "http://localhost:3001") {
-    const backend = "http://127.0.0.1:8001";
+    const backend = process.env.LLOOM_TEST_BACKEND_URL || "http://127.0.0.1:8001";
     const control = async (query) => {
         assert.equal(
             (await page.request.post(`${backend}/__test__/execution?${query}`)).status(),
@@ -182,12 +182,13 @@ export async function verifyExecution(page, baseUrl = "http://localhost:3001") {
             .waitFor({ timeout: 10000 });
         await page.getByText("$0.00", { exact: true }).waitFor();
 
-        // Failure includes a synthetic secret in native persisted job.error.
+        // Synthetic provider secrets must be absent from native and frontend job errors.
         const failedId = await draft();
         await control("fail=true");
         await start(failedId);
         const failed = await waitStatus(failedId, "Failed");
-        assert.match(failed.latestJob.error, /private-synthetic-credential/);
+        assert.doesNotMatch(failed.latestJob.error, /private-synthetic-credential/);
+        assert.match(failed.latestJob.error, /Execution failed/);
         await page
             .getByRole("heading", { name: "Run Failed", exact: true })
             .waitFor({ timeout: 10000 });

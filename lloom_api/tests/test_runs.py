@@ -185,7 +185,7 @@ def test_a_failed_run_can_be_started_again(client, fake_run, monkeypatch):
 
     monkeypatch.setattr(wb, "synthesize", broken_synthesize)
     job = start_and_wait(client, run["id"])
-    assert (job["status"], job["error"]) == ("Failed", "the model is down")
+    assert (job["status"], job["error"]) == ("Failed", "Execution failed. Check model settings and backend configuration before retrying.")
 
     monkeypatch.setattr(wb, "synthesize", working_synthesize)
     assert start_and_wait(client, run["id"])["status"] == "Completed"

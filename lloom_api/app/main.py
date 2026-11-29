@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.responses import JSONResponse
+from text_lloom.errors import quiet_provider_logs, safe_errors, safe_message
 from app.db import (
     fail_interrupted_jobs,
     get_job,
@@ -35,6 +36,16 @@ _default_get_models = get_models
 # get_models is a parameter so tests (and later B7) can hand in fake models
 def create_app(get_models: Callable[[], dict] = get_models) -> FastAPI:
     app = FastAPI(title="LLooM API")
+
+    @app.middleware("http")
+    async def safe_request_errors(request, call_next):
+        # Catch unexpected execution/session failures before ASGI traceback logging.
+        # FastAPI still handles normal HTTP/validation errors with their contracts.
+        with quiet_provider_logs():
+            try:
+                return await call_next(request)
+            except Exception as error:
+                return JSONResponse(status_code=500, content={"detail": safe_message(error)})
 
     # Project and dataset upload routes
     from app.projects import router as projects_router
@@ -73,15 +84,18 @@ def create_app(get_models: Callable[[], dict] = get_models) -> FastAPI:
 
     @app.on_event("startup")
     def create_database():
-        initialize_database(app.state.db_path)
+        with safe_errors():
+            initialize_database(app.state.db_path)
         # No worker exists yet, so any job still Pending or Running was cut off
         # by the last shutdown or crash and can never finish
-        with transaction(app.state.db_path) as connection:
-            fail_interrupted_jobs(connection, updated_at=now())
+        with safe_errors():
+            with transaction(app.state.db_path) as connection:
+                fail_interrupted_jobs(connection, updated_at=now())
 
     @app.on_event("shutdown")
     def stop_jobs():
-        app.state.job_manager.shutdown()
+        with safe_errors():
+            app.state.job_manager.shutdown()
 
     @app.get("/health")
     def health():

@@ -214,7 +214,7 @@ class lloom:
             summ_out_tokens = bullets_tokens_per_doc * len(self.in_df)
             est_cost["distill_summarize"] = model.cost_fn(model, (summ_in_tokens, summ_out_tokens))
         else:
-            print(f"Cost estimates not available for distill model `{model.name}`")
+            print("Cost estimates not available for distill model")
 
         model = self.cluster_model
         if has_price(model):
@@ -223,7 +223,7 @@ class lloom:
             cluster_tokens = bullets_tokens_per_doc * len(self.in_df)
             est_cost["cluster"] = (cluster_tokens * cluster_cost, 0)
         else:
-            print(f"Cost estimates not available for cluster model `{model.name}`")
+            print("Cost estimates not available for cluster model")
 
         model = self.synth_model
         if has_price(model):
@@ -239,7 +239,7 @@ class lloom:
             rev_out_tokens = rev_in_tokens * 0.5  # Conservatively assume half size
             est_cost["review"] = model.cost_fn(model, (rev_in_tokens, rev_out_tokens))
         else:
-            print(f"Cost estimates not available for synth model `{model.name}`")
+            print("Cost estimates not available for synth model")
         
         total_cost = sum(c[0] + c[1] for c in est_cost.values())
         if len(est_cost) > 0:
@@ -293,7 +293,7 @@ class lloom:
                     print(f"\t{step_name}: {cost:0.4f}")
             return {"steps": {"score": est_cost}, "total": sum(est_cost), "available": True}
         else:
-            print(f"Cost estimates not available for score model `{model.name}`")
+            print("Cost estimates not available for score model")
             return {"steps": {}, "total": 0, "available": False}
 
     def auto_suggest_parameters(self, sample_size=None, target_n_concepts=20, debug=False):
@@ -336,7 +336,7 @@ class lloom:
         for model_name in models:
             model = getattr(self, model_name)
             if not has_price(model):
-                print(f"Token and cost summaries not available for {model_name} `{model.name}`")
+                print("Token and cost summaries not available for a configured model")
             else:
                 has_cost = True
         return has_cost
@@ -880,7 +880,7 @@ class lloom:
                 spinner.ok("✅")
             except Exception as e:
                 spinner.fail("❌")
-                print(f"Error: {e}")
+                print("Submission failed. Check the service and network before trying again.")
 
     async def gen_auto(
         self,
