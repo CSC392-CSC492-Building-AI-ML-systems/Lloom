@@ -2,7 +2,8 @@
 
 import { useEffect, useRef } from "react";
 import { X } from "lucide-react";
-import type { ResultConcept, RunResults } from "@/fixtures/run-results";
+import { formatMetadata, getResultsIndex } from "@/lib/results/selectors";
+import type { ResultConcept, RunResults } from "@/lib/results";
 
 export default function DocumentDetails({
     results,
@@ -11,6 +12,7 @@ export default function DocumentDetails({
     runName,
     datasetName,
     onClose,
+    source,
 }: {
     results: RunResults;
     concept: ResultConcept;
@@ -18,17 +20,15 @@ export default function DocumentDetails({
     runName: string;
     datasetName: string;
     onClose: () => void;
+    source: "demo" | "backend";
 }) {
     const dialogRef = useRef<HTMLDialogElement>(null);
     const closeRef = useRef<HTMLButtonElement>(null);
     const id = documentValues[0];
-    const valid = documentValues.length === 1 && /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(id);
-    const document = valid ? results.documents.find((item) => item.id === id) : undefined;
-    const record = document
-        ? results.scores.find(
-              (item) => item.documentId === document.id && item.conceptId === concept.id,
-          )
-        : undefined;
+    const valid = documentValues.length === 1;
+    const index = getResultsIndex(results);
+    const document = valid ? index.documents.get(id) : undefined;
+    const record = document ? index.scores.get(concept.id)?.get(document.id) : undefined;
     useEffect(() => {
         const dialog = dialogRef.current;
         if (!dialog) return;
@@ -99,7 +99,7 @@ export default function DocumentDetails({
                     <h3 className="text-base font-medium">Document unavailable</h3>
                     <p role="alert" className="text-content-secondary">
                         {!valid
-                            ? "Supply exactly one nonempty document ID using letters, numbers, dots, underscores, or hyphens."
+                            ? "Supply exactly one document ID from this run."
                             : "This document is not available in the current run."}{" "}
                         Close Document Details to return to your table.
                     </p>
@@ -115,7 +115,7 @@ export default function DocumentDetails({
                                         (slice) => "columnId" in slice && slice.columnId === key,
                                     ),
                                 )?.label ?? key,
-                                value ?? "Unavailable",
+                                formatMetadata(value),
                             ]),
                             ["Concept", concept.name],
                             [
@@ -173,8 +173,9 @@ export default function DocumentDetails({
                         </p>
                     </section>
                     <p className="mt-8 text-[13px] text-content-secondary">
-                        Illustrative document, score, evidence, and rationale. Not actual dataset
-                        records or project results.
+                        {source === "demo"
+                            ? "Illustrative document, score, evidence, and rationale. Not actual dataset records or project results."
+                            : "Document and available scoring information from the persisted run."}
                     </p>
                 </>
             )}

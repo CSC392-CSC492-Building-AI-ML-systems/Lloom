@@ -44,6 +44,8 @@ def install_execution(app, database):
             else:
                 raise RuntimeError("Test gate timed out")
 
+    app.state.execution_gate = gate
+
     async def before_distill():
         await gate("distill")
         with lock:

@@ -3,10 +3,11 @@
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
-import type { ProjectFixture } from "@/fixtures/projects";
-import { getConceptCounts } from "@/fixtures/run-results";
-import type { ConceptCounts, DatasetSlice, RunResults } from "@/fixtures/run-results";
-import { useRunResults } from "./useRunResults";
+
+import { getConceptCounts } from "@/lib/results";
+import type { ConceptCounts, DatasetSlice, RunResults } from "@/lib/results";
+import { useResults } from "./ResultsProvider";
+import ResultExports from "./ResultExports";
 import {
     conceptHref,
     readResultQuery,
@@ -17,22 +18,26 @@ import ConceptOverviewChart from "./ConceptOverviewChart";
 import ConceptMatrix from "./ConceptMatrix";
 import { formatUsdCost } from "@/fixtures/run-costs";
 import type { RunCosts } from "@/fixtures/run-costs";
+import type { RunDetail } from "@/lib/api/run-contract";
 
 const linkClass =
     "inline-flex min-h-11 items-center justify-center rounded-[8px] border border-outline bg-surface px-5 text-[15px] text-primary hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary";
 const cardClass = "min-w-0 rounded-[14px] border border-outline bg-surface p-5 md:p-6";
 
-export default function ConceptExplorer({
-    project,
-    runId,
-}: {
-    project: ProjectFixture;
-    runId: string;
-}) {
-    const { results, status, temporary, name, estimatedCost, actualCost } = useRunResults(
+export default function ConceptExplorer() {
+    const {
         project,
         runId,
-    );
+        results,
+        status,
+        temporary,
+        name,
+        estimatedCost,
+        actualCost,
+        source,
+        model,
+        configuration,
+    } = useResults();
     return (
         <div className="space-y-6">
             <nav aria-label="Breadcrumb" className="text-[15px]">
@@ -50,6 +55,7 @@ export default function ConceptExplorer({
                             /
                         </span>
                         <Link
+                            prefetch={false}
                             href={`/projects/${project.id}`}
                             className="rounded text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary"
                         >
@@ -67,6 +73,9 @@ export default function ConceptExplorer({
             {status === "Completed" && results ? (
                 <ExplorerContent
                     key={`${runId}:${results.textColumn}`}
+                    source={source}
+                    model={model}
+                    configuration={configuration}
                     results={results}
                     estimatedCost={estimatedCost}
                     actualCost={actualCost}
@@ -92,7 +101,11 @@ export default function ConceptExplorer({
                               : "No curated result fixture supports this dataset and text-column combination. No unrelated results have been substituted."}
                     </p>
                     <div className="mt-5 flex flex-wrap gap-3">
-                        <Link href={`/projects/${project.id}`} className={linkClass}>
+                        <Link
+                            prefetch={false}
+                            href={`/projects/${project.id}`}
+                            className={linkClass}
+                        >
                             Back to Project
                         </Link>
                         {temporary && (
@@ -115,7 +128,16 @@ function ExplorerContent({
     datasetName,
     estimatedCost,
     actualCost,
-}: { results: RunResults; datasetName: string } & RunCosts) {
+    source,
+    model,
+    configuration,
+}: {
+    results: RunResults;
+    datasetName: string;
+    source: "demo" | "backend";
+    model?: { provider: string; model: string } | null;
+    configuration?: RunDetail["configuration"];
+} & RunCosts) {
     const search = useSearchParams();
     const { projectId } = useParams<{ projectId: string }>();
     const filters = readResultQuery(search, results);
@@ -161,9 +183,9 @@ function ExplorerContent({
                 </div>
             </div>
             <p className="text-[13px] text-content-secondary">
-                Illustrative fixture preview. Documents, concepts, scores, evidence, and metadata
-                are synthetic examples, not actual model output. Seed phrases and synthesis settings
-                do not generate these records.
+                {source === "demo"
+                    ? "Illustrative fixture preview. Documents, concepts, scores, evidence, and metadata are synthetic examples, not actual model output."
+                    : "Persisted backend results. Counts use analyzed documents after preprocessing; scoring coverage identifies unavailable scores."}
             </p>
             <dl aria-label="Results summary" className="grid gap-6 sm:grid-cols-3">
                 {summary.map(([label, value]) => (
@@ -189,15 +211,66 @@ function ExplorerContent({
                         </dd>
                     </div>
                     <div>
-                        <dt className="text-sm text-content-secondary">Actual cost (USD)</dt>
+                        <dt className="text-sm text-content-secondary">
+                            {source === "demo"
+                                ? "Actual cost (USD)"
+                                : "Reported cost of successful execution (USD)"}
+                        </dt>
                         <dd className="mt-1 text-lg font-medium">{formatUsdCost(actualCost)}</dd>
                     </div>
                 </dl>
                 <p className="mt-3 text-sm text-content-secondary">
-                    Estimates are illustrative fixtures. Actual cost requires authoritative run
-                    data; no expenditure is measured by this prototype.
+                    {source === "demo"
+                        ? "Estimates are illustrative fixtures. No expenditure is measured by this demonstration."
+                        : "Reported successful execution may omit charges from earlier failed or cancelled attempts. Estimates may be outdated."}
                 </p>
             </section>
+            {source === "backend" && (
+                <>
+                    <p className="text-sm text-content-secondary">
+                        Last recorded execution model:{" "}
+                        {model ? `${model.provider} · ${model.model}` : "Not recorded"}.{" "}
+                        <Link
+                            prefetch={false}
+                            className="text-primary underline"
+                            href={`/projects/${encodeURIComponent(projectId)}/runs/${encodeURIComponent(results.runId)}/progress`}
+                        >
+                            Execution Summary
+                        </Link>
+                    </p>
+                    <ResultExports projectId={projectId} runId={results.runId} />
+                    {configuration && (
+                        <details className="rounded-[14px] border border-outline bg-surface p-5">
+                            <summary className="cursor-pointer text-sm font-medium text-primary">
+                                Saved run configuration
+                            </summary>
+                            <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
+                                {[
+                                    ["Text column", configuration.textColumn],
+                                    [
+                                        "Document ID column",
+                                        configuration.documentIdColumn || "Generated by backend",
+                                    ],
+                                    ["Target concepts", configuration.targetConcepts],
+                                    ["Synthesis rounds", String(configuration.synthesisRounds)],
+                                    [
+                                        "Automatic review",
+                                        configuration.automaticReview ? "On" : "Off",
+                                    ],
+                                    ["Seed phrase", configuration.seedPhrase || "None"],
+                                ].map(([label, value]) => (
+                                    <div key={label}>
+                                        <dt className="text-content-secondary">{label}</dt>
+                                        <dd className="mt-1 whitespace-pre-wrap break-words">
+                                            {value}
+                                        </dd>
+                                    </div>
+                                ))}
+                            </dl>
+                        </details>
+                    )}
+                </>
+            )}
             <p
                 role="status"
                 aria-live="polite"
@@ -224,7 +297,7 @@ function ExplorerContent({
                 <section className={cardClass}>
                     <h2 className="text-xl font-medium">No concepts to explore</h2>
                     <p className="mt-3 text-content-secondary">
-                        This fixture result has no concepts or analyzed documents. No chart values
+                        This result has no active concepts or analyzed documents. No chart values
                         have been invented.
                     </p>
                 </section>
@@ -242,19 +315,25 @@ function ExplorerContent({
                             separately.
                         </p>
                         <ConceptOverviewChart
+                            totalDocuments={results.documents.length}
                             rows={rows}
                             onSelect={onConcept}
                             getConceptHref={(row) => getHref(row)}
                         />
+                        <p className="mt-3 text-xs text-content-secondary">
+                            Confirmed prevalence divides matches by all analyzed documents. Coverage
+                            shows known scores / analyzed documents; unscored documents remain
+                            unknown, not confirmed non-matches.
+                        </p>
                         <p className="mt-4 text-[13px] text-content-secondary">
                             {results.concepts.length} generated concepts are shown alongside
                             Outlier. Documents can match multiple concepts; bars are not mutually
                             exclusive.
                         </p>
                         <p className="mt-1 text-[13px] text-content-secondary">
-                            Matches use agreement score 1. Scores are ordinal, not probabilities.
-                            Outliers have complete scores and match no concept; missing scores are
-                            not treated as zero.
+                            Matches use the reported threshold {results.matchThreshold}. Scores are
+                            ordinal, not probabilities. Outliers have complete scores and match no
+                            concept; missing scores are not treated as zero.
                         </p>
                     </section>
                     <ConceptMatrix
@@ -273,7 +352,7 @@ function ExplorerContent({
                             setNotice(
                                 id === "all"
                                     ? "Matrix now shows All Documents."
-                                    : "Matrix now groups by synthetic Likes. This is not an original dataset field.",
+                                    : `Matrix now groups by ${results.groupings.find((g) => g.id === id)?.label ?? id}.`,
                             );
                         }}
                         getConceptHref={getHref}

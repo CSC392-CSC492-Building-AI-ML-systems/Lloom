@@ -2,8 +2,9 @@
 
 import { useRef, useState } from "react";
 import { Search } from "lucide-react";
-import { selectConceptDocuments } from "@/fixtures/run-results";
-import type { ResultConcept, RunResults } from "@/fixtures/run-results";
+import { formatMetadata } from "@/lib/results/selectors";
+import { selectConceptDocuments } from "@/lib/results";
+import type { ResultConcept, RunResults } from "@/lib/results";
 import { resetResultQuery, updateResultQuery } from "../../results-navigation";
 import type { readResultQuery } from "../../results-navigation";
 
@@ -37,6 +38,7 @@ export default function DocumentScores({
     }
     const activeNotice = notice.key === filterKey ? notice.message : "";
     const matchesRef = useRef<HTMLButtonElement>(null);
+    const unscoredRef = useRef<HTMLButtonElement>(null);
     const nonMatchesRef = useRef<HTMLButtonElement>(null);
     function change(patch: Record<string, string | null>, replace = false) {
         announce("");
@@ -75,7 +77,12 @@ export default function DocumentScores({
     const rows = rangeError ? [] : selection.rows.slice((filters.page - 1) * 5, filters.page * 5);
     const start = total ? (filters.page - 1) * 5 + 1 : 0;
     const end = Math.min(filters.page * 5, total);
-    const label = filters.view === "matches" ? "matching" : "non-matching";
+    const label =
+        filters.view === "unscored"
+            ? "unscored"
+            : filters.view === "matches"
+              ? "matching"
+              : "non-matching";
     const columnSlice = filters.grouping?.slices.find((slice) => "columnId" in slice);
     const metadataKey = columnSlice && "columnId" in columnSlice ? columnSlice.columnId : undefined;
     return (
@@ -104,10 +111,16 @@ export default function DocumentScores({
                 aria-label="Document score view"
                 className="mt-4 inline-flex max-w-full rounded-[8px] border border-outline bg-surface-subtle p-1"
             >
-                {(["matches", "non-matches"] as const).map((view) => (
+                {(["matches", "non-matches", "unscored"] as const).map((view) => (
                     <button
                         key={view}
-                        ref={view === "matches" ? matchesRef : nonMatchesRef}
+                        ref={
+                            view === "matches"
+                                ? matchesRef
+                                : view === "unscored"
+                                  ? unscoredRef
+                                  : nonMatchesRef
+                        }
                         id={`${view}-tab`}
                         role="tab"
                         type="button"
@@ -119,26 +132,37 @@ export default function DocumentScores({
                             if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key))
                                 return;
                             event.preventDefault();
+                            const views = ["matches", "non-matches", "unscored"] as const;
+                            const i = views.indexOf(filters.view);
                             const next =
-                                event.key === "Home"
-                                    ? "matches"
-                                    : event.key === "End"
-                                      ? "non-matches"
-                                      : filters.view === "matches"
-                                        ? "non-matches"
-                                        : "matches";
+                                views[
+                                    event.key === "Home"
+                                        ? 0
+                                        : event.key === "End"
+                                          ? 2
+                                          : (i + (event.key === "ArrowRight" ? 1 : 2)) % 3
+                                ];
                             change({ view: next });
-                            (next === "matches" ? matchesRef : nonMatchesRef).current?.focus();
+                            (next === "matches"
+                                ? matchesRef
+                                : next === "unscored"
+                                  ? unscoredRef
+                                  : nonMatchesRef
+                            ).current?.focus();
                         }}
-                        className={`min-h-9 rounded px-5 text-[15px] focus-visible:outline-2 focus-visible:outline-primary ${filters.view === view ? "bg-info-surface font-medium text-primary" : "text-content-secondary hover:bg-surface"}`}
+                        className={`min-h-9 rounded px-3 sm:px-5 text-[15px] focus-visible:outline-2 focus-visible:outline-primary ${filters.view === view ? "bg-info-surface font-medium text-primary" : "text-content-secondary hover:bg-surface"}`}
                     >
-                        {view === "matches" ? "Matches" : "Non-matches"}
+                        {view === "unscored"
+                            ? "Unscored"
+                            : view === "matches"
+                              ? "Matches"
+                              : "Non-matches"}
                     </button>
                 ))}
             </div>
             <p className="mt-3 text-[13px] text-content-secondary">
-                Matches score 1.00. Non-matches have known scores below 1.00. Missing scores are
-                excluded from both views.
+                Matches meet the reported threshold {results.matchThreshold.toFixed(2)}. Non-matches
+                have known scores below it. Unscored documents have null or absent scores.
             </p>
             <p className="mt-1 text-[13px] text-content-secondary">
                 Score scale: 1.00 · 0.75 · 0.50 · 0.25 · 0.00 — ordered agreement with inclusion
@@ -233,7 +257,7 @@ export default function DocumentScores({
                 {selection.missing > 0 && (
                     <p className="mt-3 text-sm text-content-secondary">
                         {selection.missing} documents in this slice/search have unavailable scores
-                        and are excluded from both views.
+                        and appear in Unscored rather than Matches or Non-matches.
                     </p>
                 )}
                 {rangeError ? (
@@ -298,11 +322,13 @@ export default function DocumentScores({
                                             </td>
                                             {metadataKey && (
                                                 <td className="px-4 py-4 align-top text-[13px] text-content-secondary">
-                                                    {document.metadata[metadataKey] ?? "—"}
+                                                    {formatMetadata(document.metadata[metadataKey])}
                                                 </td>
                                             )}
                                             <td className="px-4 py-4 align-top font-medium">
-                                                {record.score?.toFixed(2)}
+                                                {record?.score == null
+                                                    ? "Unavailable"
+                                                    : record.score.toFixed(2)}
                                             </td>
                                             <td className="px-4 py-2 align-top">
                                                 <button
@@ -325,7 +351,9 @@ export default function DocumentScores({
                                     ? "No documents match your search in this view and slice."
                                     : filters.view === "matches"
                                       ? "No matching documents in this slice."
-                                      : "No non-matching documents in this slice."}
+                                      : filters.view === "unscored"
+                                        ? "No unscored documents in this slice."
+                                        : "No non-matching documents in this slice."}
                             </p>
                         )}
                         <div className="mt-5 flex flex-wrap items-center justify-between gap-4">

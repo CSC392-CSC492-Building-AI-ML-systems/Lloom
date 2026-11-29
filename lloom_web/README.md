@@ -1,6 +1,6 @@
 # LLooM Web
 
-Home, Create Project, UUID workspaces, persistent drafts, model settings, and run execution now use FastAPI. Real results integration follows in Phase 2.6; Add Dataset remains disabled for backend projects.
+Home, Create Project, UUID workspaces, persistent drafts, model settings, and run execution now use FastAPI. Completed backend runs now expose persisted results and CSV/JSON concept-summary exports. Add Dataset remains disabled for backend projects.
 
 Copy `.env.example` to `.env.local` in this directory. `LLOOM_API_BASE_URL` defaults to `http://localhost:8000`; restart Next.js after changing it. The example is versioned and local overrides are ignored. Start FastAPI separately using `../lloom_api/README.md`.
 
@@ -8,7 +8,7 @@ Creation sends multipart `name`, `description`, and repeated `files` fields thro
 
 The workspace retrieves persisted project and dataset metadata, columns, text columns, row counts, and sample rows. Only a backend 404 produces project-not-found; other failures offer reload/retry. API contracts and validation are independent of fixture types. Metadata and workspace share a request-scoped detail lookup. Recent/detail requests use `cache: "no-store"`. Home also refreshes on activation to update restored client navigations. Recent-row prefetch is disabled because detail retrieval updates `lastOpened`. There is no polling while Home stays open.
 
-Explicit demo IDs (`1`, `2`, `3`, and `fixture-project`) retain their simulated workflows. This compatibility decision is centralized in `projects/[projectId]/project-data.ts`; backend failures never select a fixture. Backend workspaces do not receive the simulation provider. New Run opens real configuration, Draft rows link to persistent Review, and other statuses link to persistent Progress. Real results stay disabled. Add Dataset is disabled for backend projects; explicit fixture projects retain the locally validated selection-only demonstration. Dataset details use compact disclosures within the existing cards.
+Explicit demo IDs (`1`, `2`, `3`, and `fixture-project`) retain their simulated workflows. This compatibility decision is centralized in `projects/[projectId]/project-data.ts`; backend failures never select a fixture. Backend workspaces do not receive the simulation provider. New Run opens real configuration, Draft rows link to persistent Review, and other statuses link to persistent Progress. Completed real runs provide View Results and Execution Summary. Add Dataset is disabled for backend projects; explicit fixture projects retain the locally validated selection-only demonstration. Dataset details use compact disclosures within the existing cards.
 
 Manual integration check: open Home, choose New project, enter a name/description, select CSV and/or JSON files with a text column, and submit. Inspect the UUID workspace, expand dataset previews, refresh, return using Projects or the logo, then reopen the project from Recents. Invalid uploads retain values/files for correction. The direct fixture URLs below remain available for simulation demos.
 
@@ -16,7 +16,7 @@ Manual integration check: open Home, choose New project, enter a name/descriptio
 
 LLooM Web is the Next.js 16 / React 19 frontend for Language Model-based Concept Induction: discovering and inspecting concepts in text collections. It demonstrates project workspaces, run configuration/review, simulated execution, Concept Explorer, Concept Details, and Document Details.
 
-**Results remain illustrative demos on fixture routes only.** Real project execution uses the backend. `src/fixtures/projects.ts` defines fictional dataset metadata and sample rows; `src/fixtures/run-results.fixtures.ts` generates illustrative documents, concepts, scores, evidence, and rationales. Those results are not derived from the sample rows or a connected LLooM backend.
+**Explicit fixture routes remain illustrative demos.** Real projects use backend execution, persisted results, and backend exports. `src/fixtures/projects.ts` defines fictional dataset metadata and sample rows; `src/fixtures/run-results.fixtures.ts` generates illustrative documents, concepts, scores, evidence, and rationales. Those results are not derived from the sample rows or a connected LLooM backend.
 
 ## 2. Getting Started
 
@@ -48,7 +48,7 @@ Individual checks: `npm run lint`, `npm run typecheck`, `npm run format:check`. 
 | Project Workspace | `/projects/[projectId]` | Backend UUID project or explicit fixture demo; Add Dataset is disabled for backend projects |
 | Configure Run | `/projects/[projectId]/runs/new` | Defaults, or `?draft=run-3` in project 1 |
 | Fixture Review | `/projects/[projectId]/runs/new/review` | Existing fixture configuration and simulation |
-| Draft Review | `/projects/[projectId]/runs/[runId]/review` | Persisted backend draft, estimate, and Edit link; Start remains disabled |
+| Draft Review | `/projects/[projectId]/runs/[runId]/review` | Persisted backend draft, estimate, Edit link, and explicit Start |
 | Edit Draft | `/projects/[projectId]/runs/[runId]/edit` | Load saved configuration and update the same run |
 | Run Progress | `/projects/[projectId]/runs/[runId]/progress` | Persisted backend run, completed fixture, explicit preview, or temporary run |
 | API & Model Settings | `/settings/models` | Effective model metadata, persistent settings, bounded connection tests |
@@ -79,7 +79,7 @@ Profile menu → API & Model Settings
 
 In project 1, **Run 3 — New experiment** demonstrates draft Resume, **Run 2 — Political posts analysis** demonstrates political results, and **Run 1 — 2025 survey** demonstrates survey results. Project 2's **Run 1 — Community themes** offers another completed political example. All completed fixture runs support Explorer and both details interfaces after refresh.
 
-Review shows an illustrative **Estimated cost (USD)** for generation plus scoring: the unchanged Run 3 draft shows `~$0.42`. Default configurations have separate fixture estimates. Editing any configuration field without an exact estimate fixture shows **Not available**, so an old estimate is never carried onto a new configuration. Results show estimated and actual costs separately. **Actual cost** is currently **Not available** for every run; a future authoritative `actualCost` value is required, not a database default or a simulated amount.
+Review shows an illustrative **Estimated cost (USD)** for generation plus scoring: the unchanged Run 3 draft shows `~$0.42`. Default configurations have separate fixture estimates. Editing any configuration field without an exact estimate fixture shows **Not available**, so an old estimate is never carried onto a new configuration. Results show estimated and actual costs separately. **Actual cost** is currently **Not available** for every fixture run; a future authoritative `actualCost` value is required, not a database default or a simulated amount.
 
 | Project / run | Concept ID | Useful document or state |
 |---|---|---|
@@ -166,7 +166,7 @@ Browser/live tests use a separate FastAPI process with `LLOOM_DB_PATH` pointing 
 
 - **Illustrative execution:** UUID workspaces show uploaded data; explicit demo routes and generated results remain fictional fixtures. No backend analysis is connected. Execution uses demo timing; seeds and model selections do not generate real results. Some configurations, such as survey `follow_up`, have no result preview.
 - **Temporary state:** Run configuration edits and simulated runs are held in memory. Refreshing resets them; leaving the project discards its temporary runs. Saved backend drafts persist. Completed fixture results remain directly accessible.
-- **Unimplemented operations:** Run execution/results, project settings, Run Settings, Outlier Details, authentication, and advanced model settings are not connected. Add Dataset is disabled for backend projects and provides a locally validated selection preview in fixture projects. Model settings persist through FastAPI; connection testing is independent of saving. The Advanced tab remains unavailable.
+- **Unimplemented operations:** Project Settings, Run Settings, Outlier Details, authentication, and advanced model settings remain unavailable. Add Dataset is disabled for backend projects and provides a locally validated selection preview in fixture projects. Model settings persist through FastAPI; connection testing is independent of saving. The Advanced tab remains unavailable.
 - **Result access:** Only completed, supported runs have results. Unknown IDs are rejected, and empty project 3 cannot start a valid run. Historical completed-run progress summaries use illustrative configuration defaults.
 
 ## 8. Development Notes
@@ -341,7 +341,7 @@ labelled new tab so unsaved input can remain open.
   Preprocessing can drop missing-text rows, and a resulting empty dataset may fail estimation.
   Draft estimates also need local NLTK/tiktoken resources. These require backend follow-up.
 - Phase 2.5 owns execution, polling, cancellation and retry. Phase 2.6 owns results/exports and
-  must introduce response types accepting absent `RunResults.provenance` and
+  now uses shared response types accepting absent `RunResults.provenance` and
   `ResultGrouping.provenance`; no production provenance is invented from fixtures.
 
 ### Verification
@@ -457,7 +457,7 @@ inferred. Missing progress is indeterminate. Costs come exclusively from run det
 null versus zero, and label actual cost as reported successful-execution cost. Failed and
 cancelled attempts may incur additional unrecorded charges. Last recorded execution model
 can refer to the prior attempt while a retry is Pending. No global model substitution occurs.
-Real View Results stays disabled until Phase 2.6; fixture execution/results remain available.
+Phase 2.6 enables real View Results; fixture execution/results remain available.
 
 ### Credential boundary and backend follow-up
 
@@ -474,7 +474,7 @@ backend hardening. Other retained limitations: cooperative cancellation without 
 public flag, settings changes between estimates/attempts, stale estimates, failed-attempt
 cost omissions, hardcoded provider metadata, restart-interrupted jobs becoming Failed,
 no overall progress/timing, and no old-schema migration. Existing Phase 2.4 limitations
-remain. Phase 2.6 must accept absent results/grouping provenance fields.
+remain. Phase 2.6 accepts absent results/grouping provenance fields.
 
 ### Offline verification
 
@@ -502,7 +502,6 @@ Build/start Next on 3001 with `LLOOM_API_BASE_URL=http://127.0.0.1:8001`, then f
 ```powershell
 npm test
 node tests/run-browser.mjs --execution
-node tests/run-browser.mjs --fixtures
 node tests/run-browser.mjs --fixtures
 node tests/run-browser.mjs --drafts
 node tests/run-browser.mjs --live
@@ -533,3 +532,160 @@ request cancellation, then POST `/__test__/release`. Configure `?fail=true` for 
 failure and confirm Retry. `?hold=finish` demonstrates completion winning late cancellation.
 These helper endpoints do not exist in the real backend. POST `/__test__/shutdown` for graceful
 helper shutdown (releases gates, stops the worker and removes its temporary DB); stop Next too.
+
+## Results integration (Phase 2.6)
+
+The complete real workflow is Home → upload project → configure/save draft → explicitly
+start → Progress → View Results → Concept Details → Document Details → export. Completed
+workspace rows provide both View Results and Execution Summary. Results links never start
+or retry execution. All other run statuses retain their Phase 2.5 actions.
+
+`src/lib/api/results.ts` is server-only. It verifies project ownership and Completed status
+through run detail, then validates `GET /runs/{id}/results` with `results-contract.ts`.
+Duplicate document IDs, concept IDs, score pairs, and invalid score references produce an
+actionable result-data error instead of silently overwriting associations. Unknown IDs use
+not-found handling; HTTP 409 is unavailable results, distinct from backend/transport failure.
+Unknown document query selections keep the table visible beneath an unavailable modal.
+No real failure falls back to fixtures, exposes raw backend errors, or logs raw payloads.
+
+The results-scoped layout shares a single collection through `ResultsProvider`, using
+separate backend and fixture resolvers. Direct visits and refreshes use `no-store`.
+Explorer/concept navigation reuses the completed collection in the layout; query-only
+navigation uses native history and causes no backend retrieval. Document Details uses
+the same data. The provider serializes results once, not once per child view. The existing
+explicit demo projects retain their fixture/simulation provider and their existing URLs.
+No provenance is invented: the real response omits both fixture provenance fields.
+
+Shared types, selectors, indexing, and metadata formatting live in `src/lib/results/`.
+The fixture type module re-exports them for compatibility. Indexes are cached by immutable
+collection identity with weak keys, reference original records, and are released with the
+collection. Concept/document/score lookups and counts are built once; filters and modals
+do not repeatedly scan all score records. Tables retain five-row pagination.
+
+### Interpretation
+
+- Matches have known scores meeting the response's `matchThreshold` (currently 1).
+- Non-matches have known scores below it, including valid zero scores.
+- Unscored contains null scores and absent score pairs. No fake records are generated;
+  supplied rationale/evidence remain available, and unavailable scores display as such.
+- Confirmed prevalence is matches / all analyzed result documents, including documents
+  with unknown scores in the denominator. Coverage displays known scores / analyzed
+  documents. A completely unscored concept says No successful scores rather than implying
+  a confirmed zero-match conclusion. Empty collections avoid division by zero.
+- Concepts overlap. Outliers require a known score for every active concept and no match.
+  Incomplete scoring never makes an Outlier; no active concepts produces an empty state.
+- Matrix bubbles encode confirmed match counts by area. Slices use backend boundaries
+  (`lowerExclusive < value <= upperInclusive`), exact categories, and null/absent metadata
+  for Missing. All Documents is always available; no replacement bins are created.
+- Boolean numeric groupings, reserved All Documents ID conflicts, and misleading Missing
+  slices without missing values are marked unsupported without blocking other groupings.
+- Metadata preserves zero, false, empty strings, null, arrays and objects; structured values
+  display as escaped JSON. Text, descriptions, criteria, rationale and evidence render as
+  untrusted text, never HTML. Multiline text remains intact. Evidence stays in separate
+  excerpts; it does not rewrite or force highlighting into the original document.
+
+Run configuration, nullable costs and last recorded model come from `GET /runs/{id}`.
+Explorer includes a compact saved-configuration disclosure and Execution Summary link.
+Reported successful-execution cost may exclude previous failed/cancelled charges. Current
+global model settings are never substituted for historical metadata.
+
+### Exports
+
+Only an explicit button click requests
+`GET /api/projects/{projectId}/runs/{runId}/export?format=csv|json`. The scoped handler checks
+ownership and status, forwards the backend request, validates content type/attachment name,
+and streams the body unchanged. No internal backend URL enters browser props. Failures
+have sanitized JSON without attachment headers and are never downloaded as result files.
+Duplicate clicks are guarded synchronously. No automatic export retry occurs.
+
+Exports cover **whole-run concept summaries**, regardless of grouping, search, slice or
+table filters. CSV uses `export_df()` columns `concept`, `criteria`, `summary`, `rep_examples`,
+`prevalence`, `n_matches`, `highlights`; JSON uses `export_json()` concept summaries including
+`criteria` and `n`. Neither is the complete documents/scores `/results` response. Successful
+types/names are `text/csv`, `application/json`, and `run-{runId}.csv|json`. The backend creates
+its export in memory; Next avoids another full buffer. Browser Blob buffering is retained
+for reliable error handling/downloads and consumes memory proportional to file size.
+The export timeout is 60 seconds upstream and 75 seconds in the browser. Fixture exports
+are not invented; the explicit demos retain their existing behavior.
+
+### Retained backend limitations
+
+The frontend cannot repair these without changing the contract/library:
+
+- Nested object/array metadata can raise during backend grouping before results serialize.
+- Grouping behavior depends on pandas dtypes: some mixed/missing categorical columns are
+  omitted; booleans can unexpectedly produce numeric bins; constant numbers can produce
+  misleading Missing slices. The frontend does not invent corrected groupings.
+- Duplicate selected document IDs can make associations ambiguous; results are rejected.
+- Selecting the same text and ID column can create duplicate internal columns and make
+  CSV export fail. The frontend never rewrites the saved configuration to hide that error.
+- Incomplete score tables can fail export. CSV omits zero-match concepts while JSON includes
+  active concepts. Library export paths still perform their own Unicode conversion and
+  representative-highlight selection; exported bytes are not repaired by the frontend.
+  Verification reproduced a header-only native CSV for non-ASCII document IDs despite
+  positive `/results` matches. This conditional export-content defect needs a backend/library
+  fix; successful forwarding/download does not certify native export semantics.
+- Complete result collections are unpickled and returned without server pagination or
+  filtering. Large payload transfer, initial validation/indexing, and initial matrix
+  aggregation remain costs even though subsequent filtering is indexed.
+- Existing raw backend exception logging/persistence, model-provider metadata and cost
+  accounting limitations remain separate follow-ups. Real-credential execution testing
+  remains deferred until backend error handling is hardened.
+
+### Reproducible offline verification
+
+Use the existing virtualenv/tokenizer cache setup above. Never point execution verification
+at the development database or real credentials. From repository root:
+
+```powershell
+.\text_lloom\.venv\Scripts\python.exe lloom_web/tests/settings_backend.py --results --drafts
+```
+
+Wait for readiness on 8001. `--results` implies fake execution and uses actual JobManager
+transitions, SQLite persistence and B10 endpoints. It extends only test operations with
+Delivery/Food overlap, a zero-match concept, null scores, unsafe-looking text and metadata.
+Helper-only edge fixtures modify completed test sessions for absent scores, duplicate IDs,
+and empty collections; they do not fabricate job transitions. All provider requests and
+implicit tokenizer downloads remain blocked. Ordinary `--execution` still uses B4.2 fakes.
+
+Build/start Next on 3001 with `LLOOM_API_BASE_URL=http://127.0.0.1:8001`. From `lloom_web`:
+
+```powershell
+npm test
+node tests/results-performance.mjs
+node tests/run-browser.mjs --results
+node tests/run-browser.mjs --execution
+node tests/run-browser.mjs --drafts
+node tests/run-browser.mjs --live
+node tests/run-browser.mjs --fixtures
+node tests/run-browser.mjs
+npm run check
+npm run build
+git diff --check
+```
+
+`PLAYWRIGHT_MODULE` may point to an existing Playwright package as documented above; no
+application dependency or browser download is added. The results suite compares native
+B10 JSON/CSV with scoped responses and real UI downloads, checks persistence, opaque IDs,
+filters/pagination, modal history, coverage, unsupported grouping controls, ownership,
+backend availability, export errors, and desktop/mobile overflow. Controlled frontend
+export failures are explicitly separate from successful native backend exports.
+
+The performance script exercises the actual contract/selectors with 10,000 documents,
+20 concepts and 200,000 scores, printing environment, payload size, validation/index time,
+matrix time, warm filter/sort timings and heap usage. It measures Node execution, not browser
+frame time or real network latency; retain this distinction when comparing measurements.
+
+One measured run on Windows, Node 22.13.1, AMD Ryzen 7 6800H: 19.57 MiB JSON,
+392 ms validation plus indexing, 165 ms initial six-column matrix, 3.2 ms median / 5.2 ms
+maximum warm filter-and-sort across 20 iterations. Observed Node heap was 107 MiB, including
+the raw and validated benchmark collections and loader. Initial collection processing and
+payload size remain the bottlenecks; warm interactions avoid full-score scans. Rerun the
+script for measurements on another machine rather than treating these as performance limits.
+
+For manual offline review, save `dummy-only` in Model Settings. Upload a dataset with ID,
+text, numeric and category columns, explicitly choose the text column, create/start a draft,
+then follow View Results. Check coverage, matrix slices, Unscored and document metadata.
+Copy/refresh Explorer, concept and modal URLs; use Back/Forward, export both formats, and
+reopen from the workspace. POST `/__test__/shutdown` to stop the helper gracefully and remove
+its temporary DB; stop the temporary Next server too.

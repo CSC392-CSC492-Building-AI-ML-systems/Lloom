@@ -1,12 +1,14 @@
 import Link from "next/link";
-import type { ConceptCounts } from "@/fixtures/run-results";
+import type { ConceptCounts } from "@/lib/results";
 
 export default function ConceptOverviewChart({
     rows,
+    totalDocuments,
     onSelect,
     getConceptHref,
 }: {
     rows: ConceptCounts[];
+    totalDocuments: number;
     onSelect: (row: ConceptCounts) => void;
     getConceptHref: (row: ConceptCounts) => string;
 }) {
@@ -87,13 +89,23 @@ export default function ConceptOverviewChart({
                                 >
                                     {row.name}
                                 </span>
+                                {row.kind === "concept" && (
+                                    <span className="block pb-3 text-xs text-content-secondary">
+                                        {row.scoredCount
+                                            ? `${totalDocuments ? ((count / totalDocuments) * 100).toFixed(1) : "0.0"}% confirmed`
+                                            : "No successful scores"}
+                                        <br />
+                                        Coverage: {row.scoredCount ?? 0} / {totalDocuments}
+                                    </span>
+                                )}
                             </>
                         );
                         const className =
-                            "relative min-w-[150px] flex-1 rounded px-3 text-center hover:bg-info-surface/40 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary";
+                            "relative flex min-w-[150px] flex-1 flex-col items-center rounded px-3 text-center hover:bg-info-surface/40 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary";
                         return row.kind === "concept" ? (
                             <Link
-                                key={row.id}
+                                key={`${row.kind}:${row.id}`}
+                                prefetch={false}
                                 href={getConceptHref(row)}
                                 aria-label={`${row.name}: ${count} matching documents. Open concept details.`}
                                 className={className}
@@ -102,7 +114,7 @@ export default function ConceptOverviewChart({
                             </Link>
                         ) : (
                             <button
-                                key={row.id}
+                                key={`${row.kind}:${row.id}`}
                                 type="button"
                                 aria-label={`Outlier: ${count} documents. Outlier Details placeholder.`}
                                 onClick={() => onSelect(row)}
@@ -125,7 +137,7 @@ export default function ConceptOverviewChart({
                     </thead>
                     <tbody>
                         {rows.map((row) => (
-                            <tr key={row.id}>
+                            <tr key={`${row.kind}:${row.id}`}>
                                 <th scope="row">{row.name}</th>
                                 <td>{row.documentIds.length}</td>
                             </tr>
