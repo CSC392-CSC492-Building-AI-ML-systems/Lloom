@@ -22,7 +22,7 @@ from app.db import (
     update_run_draft,
 )
 from app.jobs import RunNotStartable, job_response, now
-from app.settings import close_models
+from app.settings import OPENAI_URL, close_models
 
 router = APIRouter(tags=["runs"])
 
@@ -226,16 +226,15 @@ def update_draft_run(run_id: str, body: RunRequest, request: Request):
     return run
 
 
-# TODO(B4): placeholder. Only the saved model settings know the provider.
-PROVIDER = "openai"
-
-
 # What a run records about its models, in the shape the progress page reads
 # ({ provider, model }). One chat model for distill, synthesize and score is
-# reported by name; a mix of them is B4's "default".
+# reported by name; a mix of them is B4's "default". The provider comes from the
+# address the job's models really talk to: anything but OpenAI (ex: Ollama through
+# LLM_BASE_URL) is "other", as in GET /settings/models.
 def model_used(session) -> dict[str, str]:
     names = {session.distill_model.name, session.synth_model.name, session.score_model.name}
-    return {"provider": PROVIDER, "model": names.pop() if len(names) == 1 else "default"}
+    provider = "openai" if str(session.synth_model.client.base_url) == OPENAI_URL else "other"
+    return {"provider": provider, "model": names.pop() if len(names) == 1 else "default"}
 
 
 # Starts a Draft run, or retries a Failed or Cancelled one from the beginning
