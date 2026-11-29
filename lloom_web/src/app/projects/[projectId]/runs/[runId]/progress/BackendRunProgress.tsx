@@ -66,7 +66,7 @@ export default function BackendRunProgress({
           : run.status === "Cancelled"
             ? "The backend confirmed cancellation. Work already performed may have incurred charges."
             : completed
-              ? "The backend confirmed execution completed. Real results integration follows in Phase 2.6."
+              ? "The backend confirmed execution completed. Open View Results to explore persisted concepts and document scores."
               : "Progress is reported at operation boundaries. Long operations may appear unchanged; no elapsed time or ETA is available.";
     const Icon = active || pendingAttempt ? LoaderCircle : completed ? CircleCheck : CircleX;
     const summary = [
@@ -256,11 +256,15 @@ export default function BackendRunProgress({
                 )}
                 {completed && (
                     <div>
-                        <button type="button" disabled className={buttonClass}>
+                        <Link
+                            prefetch={false}
+                            href={`/projects/${encodeURIComponent(project.id)}/runs/${encodeURIComponent(run.id)}/results`}
+                            className={buttonClass}
+                        >
                             View Results
-                        </button>
+                        </Link>
                         <p className="mt-1 text-xs text-content-secondary">
-                            Real results integration follows in Phase 2.6.
+                            Open View Results to explore persisted concepts and document scores.
                         </p>
                     </div>
                 )}

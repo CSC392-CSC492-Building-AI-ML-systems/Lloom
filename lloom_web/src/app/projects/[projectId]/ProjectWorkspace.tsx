@@ -230,7 +230,7 @@ export default function ProjectWorkspace({
             <p className="text-xs text-content-secondary">
                 {demo
                     ? "Fixture project preview — datasets and runs are illustrative. Nothing is uploaded or executed."
-                    : "Drafts and execution status are saved. Open a run to review or track execution. Results integration follows in Phase 2.6. Adding datasets to existing projects is not yet supported."}
+                    : "Drafts and execution status are saved. Open a run to review or track execution. Completed runs provide persisted results and exports. Adding datasets to existing projects is not yet supported."}
             </p>
             {demo && addingDataset && (
                 <AddDatasetDialog

@@ -44,7 +44,10 @@ parser.add_argument("--environment", action="store_true")
 parser.add_argument("--database", type=Path)
 parser.add_argument("--drafts", action="store_true")
 parser.add_argument("--execution", action="store_true")
+parser.add_argument("--results", action="store_true")
 args = parser.parse_args()
+if args.results:
+    args.execution = True
 
 if args.drafts or args.execution:
     # Estimates use real library logic and cached tokenizers, never a provider.
@@ -87,6 +90,9 @@ with TemporaryDirectory(prefix="lloom-settings-browser-") as directory:
     if args.execution:
         from execution_backend import install_execution
         install_execution(app, str(database))
+    if args.results:
+        from results_backend import install_results
+        install_results(app, str(database))
     if args.drafts:
         from typing import Literal
         from fastapi import HTTPException

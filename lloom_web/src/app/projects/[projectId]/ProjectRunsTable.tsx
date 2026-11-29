@@ -105,6 +105,23 @@ export default function ProjectRunsTable({
                                     >
                                         Review
                                     </Link>
+                                ) : !demo && run.status === "Completed" ? (
+                                    <span className="inline-flex flex-wrap gap-3">
+                                        <Link
+                                            prefetch={false}
+                                            className={actionClass}
+                                            href={`/projects/${encodeURIComponent(project.id)}/runs/${encodeURIComponent(run.id)}/results`}
+                                        >
+                                            View Results
+                                        </Link>
+                                        <Link
+                                            prefetch={false}
+                                            className={actionClass}
+                                            href={`/projects/${encodeURIComponent(project.id)}/runs/${encodeURIComponent(run.id)}/progress`}
+                                        >
+                                            Execution Summary
+                                        </Link>
+                                    </span>
                                 ) : !demo ? (
                                     <Link
                                         prefetch={false}

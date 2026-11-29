@@ -29,6 +29,8 @@ export function sourceLoader() {
                 let target = specifier.startsWith("@/")
                     ? path.join(root, specifier.slice(2))
                     : path.resolve(path.dirname(resolved), specifier);
+                if (fs.existsSync(target) && fs.statSync(target).isDirectory())
+                    target = path.join(target, "index.ts");
                 if (!fs.existsSync(target)) target += ".ts";
                 return load(target);
             }
@@ -41,6 +43,8 @@ export function sourceLoader() {
                 Response,
                 Request,
                 Headers,
+                URL,
+                URLSearchParams,
                 FormData,
                 AbortSignal,
                 AbortController,

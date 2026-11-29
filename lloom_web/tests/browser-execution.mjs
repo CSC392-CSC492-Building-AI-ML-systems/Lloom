@@ -107,10 +107,7 @@ export async function verifyExecution(page, baseUrl = "http://localhost:3001") {
         assert.equal(completed.actualCost, 0.03);
         assert.equal(completed.model.provider, "openai");
         await page.getByText("$0.03", { exact: true }).waitFor();
-        assert.equal(
-            await page.getByRole("button", { name: "View Results", exact: true }).isDisabled(),
-            true,
-        );
+        await page.getByRole("link", { name: "View Results", exact: true }).waitFor();
         assert.equal(
             (
                 await page.request.post(`${api}/start`, {
