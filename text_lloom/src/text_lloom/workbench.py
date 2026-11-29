@@ -255,7 +255,7 @@ class lloom:
         return {"steps": est_cost, "total": total_cost, "available": available}
 
     # Estimate cost of scoring for the given number of concepts
-    def estimate_score_cost(self, n_concepts=None, batch_size=5, get_highlights=True, verbose=False, df_to_score=None):
+    def estimate_score_cost(self, n_concepts=None, batch_size=1, get_highlights=True, verbose=False, df_to_score=None):
         if n_concepts is None:
             active_concepts = self.__get_active_concepts()
             n_concepts = len(active_concepts)
@@ -792,10 +792,13 @@ class lloom:
     # - norm_by: str (how to normalize scores: "concept" or "slice")
     # - export_df: bool (whether to return a dataframe for export)
     def vis(self, cols_to_show=[], slice_col=None, max_slice_bins=5, slice_bounds=None, show_highlights=True, norm_by=None, export_df=False, include_outliers=False):
-        widget, matrix_df, item_df, item_df_wide = visualize(**self.__get_vis_args(cols_to_show, slice_col, max_slice_bins, slice_bounds, show_highlights, norm_by))
+        vis_args = self.__get_vis_args(cols_to_show, slice_col, max_slice_bins, slice_bounds, show_highlights, norm_by)
         if export_df:
+            # No widget: building one needs the `npm run build` output, which the backend doesn't have
+            _, matrix_df, item_df, item_df_wide = build_vis_data(**vis_args)
             return self.__get_df_for_export(item_df, include_outliers=include_outliers)
 
+        widget, matrix_df, item_df, item_df_wide = visualize(**vis_args)
         return widget
 
     # Returns the data the visualization shows, as a dict, without building a widget.
