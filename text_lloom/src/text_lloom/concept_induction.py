@@ -1181,6 +1181,8 @@ async def auto_eval(items, concepts, model, debug=False, sess=None):
 
 # Adds color-background styling for score columns to match score value
 def format_scores(x: float):
+    if pd.isna(x):
+        return "<div class='score-col'></div>"  # failed score: blank cell
     color_str = f"rgba(130, 193, 251, {x*0.5})"
     start_tag = f"<div class='score-col' style='background-color: {color_str}'>"
     return f"{start_tag}{x}</div>"
@@ -1228,9 +1230,10 @@ def format_highlight(orig: str, quotes, x: float):
         return orig
 
 # Transforms scores to be between 0 and 1
+# A failed score (FAILED_SCORE, NaN) stays NaN, so it never looks like "no match"
 def clean_score(x, threshold):
     if pd.isna(x):
-        return 0.0
+        return FAILED_SCORE
     elif (x is True) or (x == "True"):
         return 1.0
     elif (x is False) or (x == "False"):
@@ -1243,8 +1246,11 @@ def clean_score(x, threshold):
         return 1.0
 
 # Check if the given example (represented by a row) is an outlier (i.e., doesn't match any of the concepts)
+# A doc with a failed score isn't an outlier: the failed concept might have matched
 def is_outlier(row, concept_names, threshold):
     concept_matches = [clean_score(row[c], threshold) for c in concept_names]
+    if any(pd.isna(x) for x in concept_matches):
+        return False
     return not np.any(concept_matches)
 
 # Helper function for `prep_vis_dfs()` to generate a dataframe with a column containing the scores for each concept
