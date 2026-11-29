@@ -19,6 +19,8 @@ uvicorn app.main:app --reload
 
 Then open http://127.0.0.1:8000/health and http://127.0.0.1:8000/docs.
 
+To run it on a local model with no API cost, see [LOCAL_MODELS.md](LOCAL_MODELS.md).
+
 ## Test
 
 From the repo root:
