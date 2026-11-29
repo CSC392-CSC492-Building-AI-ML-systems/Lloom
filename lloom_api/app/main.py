@@ -38,6 +38,7 @@ def create_app(get_models: Callable[[], dict] = get_models) -> FastAPI:
 
     # Project and dataset upload routes
     from app.projects import router as projects_router
+    from app.results import router as results_router
 
     app.include_router(projects_router)
     app.include_router(settings_router)
@@ -46,6 +47,7 @@ def create_app(get_models: Callable[[], dict] = get_models) -> FastAPI:
     from app.runs import router as runs_router
 
     app.include_router(runs_router)
+    app.include_router(results_router)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=FRONTEND_ORIGINS,

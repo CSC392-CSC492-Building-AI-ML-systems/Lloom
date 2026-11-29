@@ -70,9 +70,10 @@ def job_response(job) -> dict:
 # Rebuilds the LLooM session saved on the run. Models are never saved with it
 # (API clients can't be pickled), so the caller gives fresh ones. `models` is the
 # dict from build_models: distill_model, cluster_model, synth_model, score_model.
+# models=None skips attaching them, for routes that only read results and never call an LLM.
 # Only unpickle data this app saved itself: pickle can run code, so it is unsafe
 # for anything from outside.
-def load_session(connection, run_id: str, models: dict) -> Any:
+def load_session(connection, run_id: str, models: dict | None) -> Any:
     run = get_run(connection, run_id)
     if run is None:
         raise ValueError(f"Run {run_id} does not exist")
@@ -80,6 +81,8 @@ def load_session(connection, run_id: str, models: dict) -> Any:
         raise ValueError(f"Run {run_id} has no saved session")
 
     session = pickle.loads(run["session_pickle"])
+    if models is None:
+        return session
     session.distill_model = models["distill_model"]
     session.cluster_model = models["cluster_model"]
     session.synth_model = models["synth_model"]

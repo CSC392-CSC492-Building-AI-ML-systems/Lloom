@@ -55,7 +55,7 @@ def test_clean_item_id():
 
 # Scoring --------------------------------------------------------------------
 def test_clean_score():
-    assert clean_score(float("nan"), 1.0) == 0.0
+    assert math.isnan(clean_score(float("nan"), 1.0))  # failed stays failed (review fix §2)
     assert clean_score(True, 1.0) == 1.0
     assert clean_score("False", 1.0) == 0.0
     assert clean_score(0.5, 1.0) == 0.0  # below threshold
