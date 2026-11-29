@@ -1,3 +1,5 @@
+// Deliberate UI subset of text_lloom.llm_openai.MODEL_INFO chat entries.
+// Registry metadata alone does not guarantee provider availability.
 export const modelOptions = [
     { value: "default", label: "LLooM default (recommended)" },
     { value: "gpt-4o", label: "GPT-4o" },

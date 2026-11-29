@@ -17,8 +17,6 @@ export default function FixtureProjectWorkspace({
             datasetId: run.datasetId,
             created: run.created,
             temporary: true as const,
-            estimatedCost: run.estimatedCost,
-            actualCost: run.actualCost,
         };
         return run.status === "Completed"
             ? { ...common, status: "Completed", concepts: run.concepts }

@@ -1,5 +1,7 @@
 "use client";
 
+import { getFixtureRunCosts } from "@/fixtures/run-costs.fixtures";
+
 import type { RunResults } from "@/fixtures/run-results";
 import type { ProjectFixture } from "@/fixtures/projects";
 import { createResultFixture, existingRunResults } from "@/fixtures/run-results.fixtures";
@@ -28,7 +30,11 @@ export function useRunResults(project: ProjectFixture, runId: string) {
         status,
         temporary,
         name: temporary?.name ?? fixture?.name ?? "Temporary run",
-        estimatedCost: temporary ? temporary.estimatedCost : (fixture?.estimatedCost ?? null),
-        actualCost: temporary ? temporary.actualCost : (fixture?.actualCost ?? null),
+        estimatedCost: temporary
+            ? temporary.estimatedCost
+            : getFixtureRunCosts(project.id, runId).estimatedCost,
+        actualCost: temporary
+            ? temporary.actualCost
+            : getFixtureRunCosts(project.id, runId).actualCost,
     };
 }
