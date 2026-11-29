@@ -14,6 +14,10 @@ import httpx
 import uvicorn
 from openai.resources.chat.completions import AsyncCompletions
 
+# LLooM's notebook progress output contains Unicode, including on Windows pipes.
+sys.stdout.reconfigure(encoding="utf-8")
+sys.stderr.reconfigure(encoding="utf-8")
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lloom_api"))
 
 
@@ -39,9 +43,10 @@ parser.add_argument("--developer", action="store_true")
 parser.add_argument("--environment", action="store_true")
 parser.add_argument("--database", type=Path)
 parser.add_argument("--drafts", action="store_true")
+parser.add_argument("--execution", action="store_true")
 args = parser.parse_args()
 
-if args.drafts:
+if args.drafts or args.execution:
     # Estimates use real library logic and cached tokenizers, never a provider.
     # Provision public tokenizer data separately; test runs never download it.
     import nltk
@@ -79,6 +84,9 @@ with TemporaryDirectory(prefix="lloom-settings-browser-") as directory:
     os.environ["LLOOM_DB_PATH"] = str(database)
     from app.main import create_app
     app = create_app()
+    if args.execution:
+        from execution_backend import install_execution
+        install_execution(app, str(database))
     if args.drafts:
         from typing import Literal
         from fastapi import HTTPException
@@ -111,4 +119,12 @@ with TemporaryDirectory(prefix="lloom-settings-browser-") as directory:
                     update_run_state(connection, run_id=run_id, generation_estimate=estimate, score_estimate=estimate,
                                      session_pickle=None, cost_so_far=None, elapsed_seconds=None, updated_at=now())
             return {"ok": True}
-    uvicorn.run(app, host="127.0.0.1", port=8001)
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=8001))
+
+    @app.post("/__test__/shutdown")
+    def shutdown():
+        # Graceful teardown runs gate release, worker cleanup and TemporaryDirectory.
+        server.should_exit = True
+        return {"ok": True}
+
+    server.run()

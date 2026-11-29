@@ -7,10 +7,12 @@ export default function RetryConfirmationDialog({
     estimatedCost,
     onConfirm,
     onCancel,
+    demo = true,
 }: {
     estimatedCost: number | null;
     onConfirm: () => void;
     onCancel: () => void;
+    demo?: boolean;
 }) {
     const dialogRef = useRef<HTMLDialogElement>(null);
     const cancelRef = useRef<HTMLButtonElement>(null);
@@ -88,7 +90,9 @@ export default function RetryConfirmationDialog({
             </p>
             <dl className="mt-4 rounded-lg border border-outline p-3">
                 <dt className="text-sm text-content-secondary">
-                    Estimated cost for this retry (USD)
+                    {demo
+                        ? "Estimated cost for this retry (USD)"
+                        : "Saved estimate (USD; may be outdated)"}
                 </dt>
                 <dd className="mt-1 text-lg font-medium">{formatUsdCost(estimatedCost, true)}</dd>
             </dl>
@@ -96,8 +100,9 @@ export default function RetryConfirmationDialog({
                 id="retry-simulation"
                 className="mt-4 rounded-lg bg-info-surface p-3 text-sm leading-6"
             >
-                This frontend execution is simulated and does not incur API charges. The estimate is
-                an illustrative fixture, not a measurement of actual expenditure.
+                {demo
+                    ? "This frontend execution is simulated and does not incur API charges. The estimate is an illustrative fixture, not a measurement of actual expenditure."
+                    : "Retry restarts generation and scoring with effective model settings when execution begins. No fresh estimate is calculated, and the estimate does not include spending on previous attempts."}
             </p>
             <div className="mt-5 flex flex-wrap justify-end gap-3">
                 <button

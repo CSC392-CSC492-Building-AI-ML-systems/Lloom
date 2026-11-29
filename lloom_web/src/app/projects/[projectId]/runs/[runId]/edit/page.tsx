@@ -18,7 +18,7 @@ export default async function EditRunPage({
             {run.status === "Draft" ? (
                 <BackendRunEditor project={project.project} run={run} />
             ) : (
-                <RunUnavailable projectId={projectId} status={run.status} />
+                <RunUnavailable projectId={projectId} runId={runId} status={run.status} />
             )}
         </RunPage>
     );

@@ -38,6 +38,8 @@ export default function RunReview({
     model,
     notice = "",
     onStart,
+    startDisabled = true,
+    starting = false,
 }: {
     configuration: RunConfiguration;
     estimatedCost: number | null;
@@ -48,6 +50,8 @@ export default function RunReview({
     model: RunDetail["model"];
     notice?: string;
     onStart?: () => void;
+    startDisabled?: boolean;
+    starting?: boolean;
 }) {
     const errors = validateConfiguration(configuration, datasetFixtures);
     const valid = Object.keys(errors).length === 0;
@@ -186,7 +190,7 @@ export default function RunReview({
             <p className="mt-3 text-sm text-content-secondary">
                 {demo
                     ? "Start Run opens a temporary simulation. No backend analysis or model requests will run."
-                    : "Starting real runs is not connected yet (Phase 2.5). This draft is saved; no execution has occurred."}
+                    : "Starting execution can incur API charges. The backend uses effective model settings when the worker begins; the saved estimate may be outdated."}
             </p>
             <p role="status" aria-live="polite" className="mt-3 text-sm text-content">
                 {notice}
@@ -230,11 +234,11 @@ export default function RunReview({
                         </Link>
                         <button
                             type="button"
-                            disabled={!valid || !demo}
+                            disabled={!valid || (!demo && startDisabled)}
                             onClick={onStart}
                             className="min-h-[46px] min-w-[120px] rounded-[9px] bg-primary px-5 text-[15px] font-medium text-on-primary hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50"
                         >
-                            Start Run
+                            {starting ? "Starting..." : "Start Run"}
                         </button>
                     </div>
                 </div>
