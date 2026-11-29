@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import RunPage, { loadOwnedRun, loadRunProject, RunUnavailable } from "../../RunPage";
-import RunReview from "../../new/review/RunReview";
+import BackendRunReview from "../../new/review/BackendRunReview";
 import RefreshProjects from "@/components/RefreshProjects";
 
 export const metadata: Metadata = { title: "Review Run | LLooM Web" };
@@ -18,16 +18,9 @@ export default async function ReviewDraftPage({
         <RunPage projectName={project.project.name} step={2}>
             <RefreshProjects />
             {run.status === "Draft" ? (
-                <RunReview
-                    configuration={run.configuration}
-                    estimatedCost={run.estimatedCost}
-                    datasets={project.project.datasets}
-                    projectId={projectId}
-                    model={run.model}
-                    configureHref={`/projects/${encodeURIComponent(projectId)}/runs/${encodeURIComponent(runId)}/edit`}
-                />
+                <BackendRunReview project={project.project} initial={run} />
             ) : (
-                <RunUnavailable projectId={projectId} status={run.status} />
+                <RunUnavailable projectId={projectId} runId={runId} status={run.status} />
             )}
         </RunPage>
     );

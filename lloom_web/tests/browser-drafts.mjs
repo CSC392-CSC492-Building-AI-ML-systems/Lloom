@@ -46,7 +46,7 @@ export async function verifyDrafts(page, baseUrl = "http://localhost:3001") {
     let run = await getRun();
     assert.equal(
         await page.getByRole("button", { name: "Start Run", exact: true }).isDisabled(),
-        true,
+        false,
     );
     await page.getByText("Not yet recorded", { exact: true }).waitFor();
     assert.equal(run.configuration.seedPhrase, "Delivery");
@@ -56,7 +56,7 @@ export async function verifyDrafts(page, baseUrl = "http://localhost:3001") {
     await page.getByText(dollars(run.estimatedCost), { exact: true }).waitFor();
     assert.equal(
         await page.getByRole("button", { name: "Start Run", exact: true }).isDisabled(),
-        true,
+        false,
     );
     await page.reload();
     await page.getByText(dollars(run.estimatedCost), { exact: true }).waitFor();

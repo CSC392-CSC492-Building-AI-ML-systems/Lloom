@@ -106,9 +106,16 @@ export default function ProjectRunsTable({
                                         Review
                                     </Link>
                                 ) : !demo ? (
-                                    <span className="text-content-secondary">
-                                        Not connected yet
-                                    </span>
+                                    <Link
+                                        prefetch={false}
+                                        className={actionClass}
+                                        aria-label={`View progress for ${run.name}`}
+                                        href={`/projects/${encodeURIComponent(project.id)}/runs/${encodeURIComponent(run.id)}/progress`}
+                                    >
+                                        {run.status === "Completed"
+                                            ? "View Summary"
+                                            : "View Progress"}
+                                    </Link>
                                 ) : run.temporary && run.status !== "Completed" ? (
                                     <Link
                                         aria-label={`View progress for ${run.name}`}

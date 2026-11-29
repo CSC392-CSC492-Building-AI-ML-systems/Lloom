@@ -1,6 +1,6 @@
 # LLooM Web
 
-Home, Create Project, and UUID project workspaces now use FastAPI. Persistent draft creation, editing, review, and backend cost estimates are connected. Execution and results remain unconnected. Model settings use FastAPI; Add Dataset remains disabled for backend projects.
+Home, Create Project, UUID workspaces, persistent drafts, model settings, and run execution now use FastAPI. Real results integration follows in Phase 2.6; Add Dataset remains disabled for backend projects.
 
 Copy `.env.example` to `.env.local` in this directory. `LLOOM_API_BASE_URL` defaults to `http://localhost:8000`; restart Next.js after changing it. The example is versioned and local overrides are ignored. Start FastAPI separately using `../lloom_api/README.md`.
 
@@ -8,7 +8,7 @@ Creation sends multipart `name`, `description`, and repeated `files` fields thro
 
 The workspace retrieves persisted project and dataset metadata, columns, text columns, row counts, and sample rows. Only a backend 404 produces project-not-found; other failures offer reload/retry. API contracts and validation are independent of fixture types. Metadata and workspace share a request-scoped detail lookup. Recent/detail requests use `cache: "no-store"`. Home also refreshes on activation to update restored client navigations. Recent-row prefetch is disabled because detail retrieval updates `lastOpened`. There is no polling while Home stays open.
 
-Explicit demo IDs (`1`, `2`, `3`, and `fixture-project`) retain their simulated workflows. This compatibility decision is centralized in `projects/[projectId]/project-data.ts`; backend failures never select a fixture. Backend workspaces do not receive the simulation provider. New Run opens real configuration, and Draft rows link to persistent Review pages. Non-Draft backend runs have no execution/results actions. Progress and results routes remain fixture-only. Add Dataset is disabled for backend projects; explicit fixture projects retain the locally validated selection-only demonstration. Dataset details use compact disclosures within the existing cards.
+Explicit demo IDs (`1`, `2`, `3`, and `fixture-project`) retain their simulated workflows. This compatibility decision is centralized in `projects/[projectId]/project-data.ts`; backend failures never select a fixture. Backend workspaces do not receive the simulation provider. New Run opens real configuration, Draft rows link to persistent Review, and other statuses link to persistent Progress. Real results stay disabled. Add Dataset is disabled for backend projects; explicit fixture projects retain the locally validated selection-only demonstration. Dataset details use compact disclosures within the existing cards.
 
 Manual integration check: open Home, choose New project, enter a name/description, select CSV and/or JSON files with a text column, and submit. Inspect the UUID workspace, expand dataset previews, refresh, return using Projects or the logo, then reopen the project from Recents. Invalid uploads retain values/files for correction. The direct fixture URLs below remain available for simulation demos.
 
@@ -16,7 +16,7 @@ Manual integration check: open Home, choose New project, enter a name/descriptio
 
 LLooM Web is the Next.js 16 / React 19 frontend for Language Model-based Concept Induction: discovering and inspecting concepts in text collections. It demonstrates project workspaces, run configuration/review, simulated execution, Concept Explorer, Concept Details, and Document Details.
 
-**Run execution and results remain illustrative demos.** Project creation and UUID workspaces use actual uploaded datasets; fixture routes use fictional data. `src/fixtures/projects.ts` defines fictional dataset metadata and sample rows; `src/fixtures/run-results.fixtures.ts` generates illustrative documents, concepts, scores, evidence, and rationales. Those results are not derived from the sample rows or a connected LLooM backend.
+**Results remain illustrative demos on fixture routes only.** Real project execution uses the backend. `src/fixtures/projects.ts` defines fictional dataset metadata and sample rows; `src/fixtures/run-results.fixtures.ts` generates illustrative documents, concepts, scores, evidence, and rationales. Those results are not derived from the sample rows or a connected LLooM backend.
 
 ## 2. Getting Started
 
@@ -50,7 +50,7 @@ Individual checks: `npm run lint`, `npm run typecheck`, `npm run format:check`. 
 | Fixture Review | `/projects/[projectId]/runs/new/review` | Existing fixture configuration and simulation |
 | Draft Review | `/projects/[projectId]/runs/[runId]/review` | Persisted backend draft, estimate, and Edit link; Start remains disabled |
 | Edit Draft | `/projects/[projectId]/runs/[runId]/edit` | Load saved configuration and update the same run |
-| Run Progress | `/projects/[projectId]/runs/[runId]/progress` | Completed fixture, explicit preview, or temporary run |
+| Run Progress | `/projects/[projectId]/runs/[runId]/progress` | Persisted backend run, completed fixture, explicit preview, or temporary run |
 | API & Model Settings | `/settings/models` | Effective model metadata, persistent settings, bounded connection tests |
 | Concept Explorer | `/projects/[projectId]/runs/[runId]/results` | Completed supported run |
 | Concept Details | `/projects/[projectId]/runs/[runId]/results/concepts/[conceptId]` | Concept in that run |
@@ -381,7 +381,7 @@ For manual verification against your running backend: create/open a project with
 choose New Run, set its columns/options and click Next. Confirm the persistent Review URL
 and estimate, refresh, return to the workspace and reopen the Draft. Choose Back, edit the
 configuration and submit. Confirm the run ID and run count are unchanged and the Review
-matches the saved values. Start Run remains disabled. Use the isolated helper for automated
+matches the saved values. Start Run now explicitly starts backend execution (Phase 2.5). Use only the isolated fake-model helper for cost-free verification. Use the isolated helper for automated
 or cost-free failure testing rather than changing development settings/data.
 
 For a fresh offline draft-test environment, provision the public tokenizer resources once,
@@ -414,6 +414,122 @@ Manual verification: create a project with a text dataset, open New Run, choose 
 and a target count, then Next. Copy the persistent Review URL and refresh it. Return to
 the workspace, reopen its Draft row, choose Back, edit the target count/columns, and Next.
 Confirm the run ID and workspace run count are unchanged and Review shows saved values.
-Start Run must stay disabled. If model configuration is missing, use the labelled Model
+Do not start execution with real credentials during this PR review. If model configuration is missing, use the labelled Model
 Settings new-tab link, configure it, then retry without re-entering the form. No draft
-creation or estimation step makes an LLM request; do not start real execution for this PR.
+creation or estimation step makes an LLM request. Use fake models for execution verification.
+
+## Execution integration (Phase 2.5)
+
+Review starts a real Draft only on an explicit click. Persistent Progress is
+`/projects/[projectId]/runs/[runId]/progress` and works on refresh/direct access.
+Workspace actions are Draft → Review; all other statuses → Progress (Completed → summary).
+Opening a link, prefetching, and polling never start execution. Project links disable
+prefetch because project reads update `lastOpened`. Workspace activation refresh is retained.
+
+Three scoped routes use the server-only client: GET the owned run, POST start, and POST
+cancel at `/api/projects/[projectId]/runs/[runId]`. Mutation bodies contain only
+`{intent: "start" | "retry" | "cancel", expectedJobId: string | null}`. The handler checks
+ownership, current attempt and eligible status, then forwards a **bodyless** backend POST.
+These checks supplement the backend's atomic lifecycle claim; they are not idempotency keys.
+Backend reads/mutations time out after 10 seconds; browser requests after 15 seconds.
+No execution mutation is automatically retried.
+
+`useRunExecution` owns one local `ExecutionController`, separate from the fixture provider.
+It reads immediately, then waits two seconds after each successful active read, or five
+seconds after a transient failure. Only GET run detail is polled, using `latestJob`.
+Requests never overlap; mutation epochs invalidate older responses. Leaving aborts browser
+requests and timers without cancelling backend work. Hidden pages pause reads; visibility
+and focus refresh status. Terminal snapshots stop regular polling. A connection failure
+keeps the last valid snapshot and never turns the run into Failed.
+
+Lost mutation responses trigger an authoritative read, comparing status and latest job ID
+with the pre-request snapshot. Unchanged status cannot prove rejection: Check Status remains
+available. Only a separate explicit choice enables another request; it does not send one.
+A delayed request may still be accepted. Cancellation acknowledgement is local to the view
+until the backend confirms Cancelled; refreshing cannot restore an unexposed cancellation
+flag. Completion may win a late cancellation. Retry requires confirmation and restarts
+generation/scoring on the same run ID with a new job and effective settings, not a checkpoint.
+
+Stages retain the existing presentation, but only the current reported stage is active.
+Review maps to Synthesize; stages can repeat. Generation operations and scoring concepts
+have distinct counters. No overall percentage, stage history, duration, round or ETA is
+inferred. Missing progress is indeterminate. Costs come exclusively from run detail, preserve
+null versus zero, and label actual cost as reported successful-execution cost. Failed and
+cancelled attempts may incur additional unrecorded charges. Last recorded execution model
+can refer to the prior attempt while a retry is Pending. No global model substitution occurs.
+Real View Results stays disabled until Phase 2.6; fixture execution/results remain available.
+
+### Credential boundary and backend follow-up
+
+Run/job DTOs are explicitly constructed on the server. Recognized safe failure categories
+map to fixed messages; unknown exception text is replaced with generic actionable guidance.
+Both initial page props and scoped polling/cancellation responses use this boundary. Raw
+backend retrieval errors are discarded before Next.js can log a thrown payload. No raw
+provider exceptions are forwarded or logged by the execution frontend.
+
+**Backend follow-up:** `jobs.py` persists raw exception strings, and LLooM may print raw
+provider errors. Direct FastAPI callers and backend logs remain exposed; frontend
+sanitization does not fix that risk. Real-credential execution testing is deferred until
+backend hardening. Other retained limitations: cooperative cancellation without a persisted
+public flag, settings changes between estimates/attempts, stale estimates, failed-attempt
+cost omissions, hardcoded provider metadata, restart-interrupted jobs becoming Failed,
+no overall progress/timing, and no old-schema migration. Existing Phase 2.4 limitations
+remain. Phase 2.6 must accept absent results/grouping provenance fields.
+
+### Offline verification
+
+No new dependencies. Node tests include deterministic fake-timer controller races,
+contracts, ownership/status guards, duplicate prevention, nullable/zero costs and synthetic
+sensitive-error serialization. Browser tests use the existing documented Playwright
+installation (`PLAYWRIGHT_MODULE` may point at it). Provision tokenizer resources separately
+as above. From repository root:
+
+```powershell
+.\text_lloom\.venv\Scripts\python.exe lloom_web/tests/settings_backend.py --execution --drafts
+```
+
+Wait for readiness on 8001. This clears provider environment variables **only in the helper
+process**, creates a temporary database, blocks outbound provider transports/downloads, and
+reuses B4.2 fake generation/scoring operations. The normal settings resolver constructs only
+dummy clients; execution makes no completion requests. Test-only asynchronous gates wrap
+operations while the actual JobManager and SQLite lifecycle remain authoritative.
+The separate `--drafts` mode also provides stored-state fixtures for draft-only tests;
+the execution suite never uses those endpoints. Gate timeouts and shutdown release prevent
+hanging worker teardown. Stop the helper after testing to remove its temporary DB.
+
+Build/start Next on 3001 with `LLOOM_API_BASE_URL=http://127.0.0.1:8001`, then from `lloom_web`:
+
+```powershell
+npm test
+node tests/run-browser.mjs --execution
+node tests/run-browser.mjs --fixtures
+node tests/run-browser.mjs --fixtures
+node tests/run-browser.mjs --drafts
+node tests/run-browser.mjs --live
+node tests/run-browser.mjs
+npm run check
+npm run build
+git diff --check
+```
+
+Execution browser tests use real isolated FastAPI transitions for starting, refreshing,
+reopening, completion, Pending/Running cancellation, late cancellation, failure and same-ID
+retry, costs/model snapshots, missing settings, ownership and safe SSR/poll DTOs. Explicit
+frontend interceptions test polling outages and lost responses after actual acceptance.
+Dummy successful costs come from fake operations, never claimed as measured spending.
+
+Offline backend/library regressions (repository root, using the existing pytest plugin):
+
+```powershell
+$env:PYTHONPATH = "$PWD/lloom_api/tests"
+$env:TIKTOKEN_CACHE_DIR = "$PWD/.playwright-mcp/b4-token-cache"
+.\text_lloom\.venv\Scripts\python.exe -m pytest -p offline lloom_api/tests text_lloom/tests/test_a4_progress.py text_lloom/tests/test_llm.py text_lloom/tests/test_a2_cost_estimates.py text_lloom/tests/test_review_fixes.py -q
+```
+
+For interactive cost-free review, use only this helper, save `dummy-only` in Model Settings,
+create a project/draft and start from Review. Hold an operation with POST
+`http://127.0.0.1:8001/__test__/execution?hold=distill` before starting, refresh/reopen Progress,
+request cancellation, then POST `/__test__/release`. Configure `?fail=true` for a synthetic
+failure and confirm Retry. `?hold=finish` demonstrates completion winning late cancellation.
+These helper endpoints do not exist in the real backend. POST `/__test__/shutdown` for graceful
+helper shutdown (releases gates, stops the worker and removes its temporary DB); stop Next too.

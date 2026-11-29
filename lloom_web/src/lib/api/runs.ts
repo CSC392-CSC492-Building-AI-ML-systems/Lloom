@@ -3,15 +3,85 @@ import { cache } from "react";
 import { ApiError, requestJson } from "./client";
 import { runFieldErrors, runFromApi } from "./run-contract";
 import type { RunDetail } from "./run-contract";
+import { activeStatus, jobFromApi, publicRun, retryableStatus } from "./execution-contract";
+import type { ExecutionIntent } from "./execution-contract";
 
 function detail(body: unknown): RunDetail {
     const run = runFromApi(body);
     if (!run) throw new ApiError("The backend returned an invalid run response.", "response");
-    return run;
+    return publicRun(run);
 }
-export const getRun = cache(async (id: string) =>
-    detail(await requestJson(`/runs/${encodeURIComponent(id)}`, { cache: "no-store" })),
-);
+export const getRun = cache(async (id: string) => {
+    try {
+        return detail(await requestJson(`/runs/${encodeURIComponent(id)}`, { cache: "no-store" }));
+    } catch (error) {
+        // SSR errors are logged by Next; discard raw backend payloads before throwing.
+        throw new ApiError(
+            "Unable to retrieve run data. Check the backend and try again.",
+            error instanceof ApiError ? error.kind : "response",
+            error instanceof ApiError ? error.status : undefined,
+        );
+    }
+});
+
+export async function executeRun(
+    projectId: string,
+    runId: string,
+    intent: ExecutionIntent,
+    expectedJobId: string | null,
+) {
+    const run = await getProjectRun(projectId, runId);
+    if ((run.latestJob?.id ?? null) !== expectedJobId)
+        throw new ApiError(
+            "The execution attempt changed. Refresh status before acting.",
+            "http",
+            409,
+        );
+    const eligible =
+        intent === "cancel"
+            ? activeStatus(run.status)
+            : intent === "retry"
+              ? retryableStatus(run.status)
+              : run.status === "Draft";
+    if (!eligible)
+        throw new ApiError("This action is unavailable in the current run status.", "http", 409);
+    const response = await requestJson(
+        `/runs/${encodeURIComponent(runId)}/${intent === "cancel" ? "cancel" : "start"}`,
+        { method: "POST", cache: "no-store" },
+    );
+    if (intent === "cancel") {
+        const job = jobFromApi(response);
+        if (!job) throw new ApiError("Invalid cancellation response.", "response");
+        return job;
+    }
+    if (
+        typeof response !== "object" ||
+        response === null ||
+        !("jobId" in response) ||
+        typeof response.jobId !== "string" ||
+        !response.jobId
+    )
+        throw new ApiError("Invalid start response.", "response");
+    return { jobId: response.jobId };
+}
+
+export function executionFailure(error: unknown) {
+    const status =
+        error instanceof ApiError ? (error.status ?? (error.kind === "timeout" ? 504 : 502)) : 500;
+    return {
+        status,
+        body: {
+            detail:
+                status === 404
+                    ? "Run or active job not found."
+                    : status === 409
+                      ? "The run or attempt changed. Check status before acting."
+                      : status === 400
+                        ? "Check Model Settings, then retrieve run status."
+                        : "Unable to confirm the execution request. Check status before trying another request.",
+        },
+    };
+}
 export async function getProjectRun(projectId: string, runId: string) {
     const run = await getRun(runId);
     if (run.projectId !== projectId || run.id !== runId)

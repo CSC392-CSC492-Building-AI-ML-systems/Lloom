@@ -22,13 +22,21 @@ export async function loadOwnedRun(projectId: string, runId: string) {
         throw error;
     }
 }
-export function RunUnavailable({ projectId, status }: { projectId: string; status: string }) {
+export function RunUnavailable({
+    projectId,
+    status,
+    runId,
+}: {
+    projectId: string;
+    status: string;
+    runId?: string;
+}) {
     return (
         <section className="mt-5 rounded-[14px] border border-outline bg-surface p-5">
             <h2 className="text-xl font-medium">This run is {status}</h2>
             <p className="mt-2 text-content-secondary">
-                Only Draft runs can be reviewed or edited here. Execution and results integration
-                will follow separately.
+                Only Draft runs can be reviewed or edited here. Open Progress to view execution
+                status.
             </p>
             <Link
                 prefetch={false}
@@ -37,6 +45,15 @@ export function RunUnavailable({ projectId, status }: { projectId: string; statu
             >
                 Back to Project
             </Link>
+            {runId && (
+                <Link
+                    prefetch={false}
+                    className="ml-5 inline-block min-h-11 text-primary underline"
+                    href={`/projects/${encodeURIComponent(projectId)}/runs/${encodeURIComponent(runId)}/progress`}
+                >
+                    Open Progress
+                </Link>
+            )}
         </section>
     );
 }

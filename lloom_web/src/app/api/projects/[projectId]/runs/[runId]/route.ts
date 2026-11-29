@@ -1,7 +1,19 @@
 import { NextResponse } from "next/server";
-import { draftFailure, saveDraft } from "@/lib/api/runs";
+import { draftFailure, saveDraft, getProjectRun, executionFailure } from "@/lib/api/runs";
 export const runtime = "nodejs";
 const headers = { "Cache-Control": "no-store" };
+export async function GET(
+    _request: Request,
+    context: { params: Promise<{ projectId: string; runId: string }> },
+) {
+    const { projectId, runId } = await context.params;
+    try {
+        return NextResponse.json(await getProjectRun(projectId, runId), { headers });
+    } catch (error) {
+        const failure = executionFailure(error);
+        return NextResponse.json(failure.body, { status: failure.status, headers });
+    }
+}
 export async function PATCH(
     request: Request,
     context: { params: Promise<{ projectId: string; runId: string }> },
