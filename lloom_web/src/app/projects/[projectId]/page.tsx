@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import Header from "@/components/Header";
+import RefreshProjects from "@/components/RefreshProjects";
 import { resolveProject } from "./project-data";
 import { ApiError } from "@/lib/api/errors";
 import FixtureProjectWorkspace from "./FixtureProjectWorkspace";
@@ -52,7 +53,10 @@ export default async function ProjectPage({ params }: Props) {
                 {resolved.source === "demo" ? (
                     <FixtureProjectWorkspace project={resolved.project} />
                 ) : (
-                    <ProjectWorkspace project={resolved.project} />
+                    <>
+                        <RefreshProjects />
+                        <ProjectWorkspace project={resolved.project} />
+                    </>
                 )}
             </main>
         </div>

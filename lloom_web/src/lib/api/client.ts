@@ -32,6 +32,9 @@ export async function requestJson(path: string, options: ApiRequestOptions = {})
                 errorDetail(body) || `Backend request failed (HTTP ${response.status}).`,
                 "http",
                 response.status,
+                typeof body === "object" && body !== null && "detail" in body
+                    ? body.detail
+                    : undefined,
             );
         }
         return body;

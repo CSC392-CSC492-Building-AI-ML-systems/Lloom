@@ -64,11 +64,15 @@ export default function ConceptGeneration({
                         onChange={(event) => onChange({ seedPhrase: event.target.value })}
                         placeholder="e.g. customer satisfaction, product usability"
                         aria-describedby="seed-phrase-help"
+                        aria-invalid={!!errors.seedPhrase}
                         className="mt-2 min-h-[46px] w-full rounded-[9px] border border-outline bg-surface px-3.5 text-[15px] placeholder:text-content-placeholder focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                     />
-                    <p id="seed-phrase-help" className="mt-1 text-xs text-content-secondary">
-                        Direct concept discovery toward a specific theme. Leave blank for open-ended
-                        analysis.
+                    <p
+                        id="seed-phrase-help"
+                        className={`mt-1 text-xs ${errors.seedPhrase ? "text-danger" : "text-content-secondary"}`}
+                    >
+                        {errors.seedPhrase ||
+                            "Direct concept discovery toward a specific theme. Leave blank for open-ended analysis."}
                     </p>
                 </div>
                 <fieldset className="min-w-0 rounded-[10px] bg-surface-subtle p-4">
@@ -116,6 +120,7 @@ export default function ConceptGeneration({
                                 onChange({ automaticReview: event.target.checked })
                             }
                             aria-describedby="auto-review-help"
+                            aria-invalid={!!errors.automaticReview}
                             className="mt-0.5 h-5 w-5 shrink-0 accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                         />
                         <span>
@@ -126,7 +131,7 @@ export default function ConceptGeneration({
                                 id="auto-review-help"
                                 className="block text-xs text-content-secondary"
                             >
-                                Remove or merge low-quality concepts.
+                                {errors.automaticReview || "Remove or merge low-quality concepts."}
                             </span>
                         </span>
                     </label>

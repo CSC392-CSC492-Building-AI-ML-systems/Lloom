@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useState } from "react";
 import type { ReactNode } from "react";
-import { useParams, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import type { DatasetFixture, ProjectFixture } from "@/fixtures/projects";
 import { createDefaultConfiguration } from "./configure-run.fixtures";
 import { validateConfiguration } from "./run-configuration";
@@ -60,20 +60,22 @@ export default function RunConfigurationProvider({
         </ConfigurationState>
     );
 }
-function ConfigurationState({
+export function ConfigurationState({
     project,
     initialConfiguration,
     draftQuery,
     draftNotice,
     children,
+    demo = true,
 }: {
-    project: ProjectFixture;
+    project: Pick<ProjectFixture, "id" | "datasets">;
     initialConfiguration: RunConfiguration;
     draftQuery: string;
     draftNotice: string;
     children: ReactNode;
+    demo?: boolean;
 }) {
-    const { projectId } = useParams<{ projectId: string }>();
+    const projectId = project.id;
     const [configuration, setConfiguration] = useState<RunConfiguration>(initialConfiguration);
     function updateConfiguration(patch: Partial<RunConfiguration>) {
         setConfiguration((current) => ({ ...current, ...patch }));
@@ -95,7 +97,7 @@ function ConfigurationState({
         <ConfigurationContext
             value={{
                 configuration,
-                estimatedCost: getFixtureEstimatedCost(configuration),
+                estimatedCost: demo ? getFixtureEstimatedCost(configuration) : null,
                 datasets: project.datasets,
                 projectId,
                 draftQuery,

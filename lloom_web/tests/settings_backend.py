@@ -38,7 +38,19 @@ parser = argparse.ArgumentParser()
 parser.add_argument("--developer", action="store_true")
 parser.add_argument("--environment", action="store_true")
 parser.add_argument("--database", type=Path)
+parser.add_argument("--drafts", action="store_true")
 args = parser.parse_args()
+
+if args.drafts:
+    # Estimates use real library logic and cached tokenizers, never a provider.
+    # Provision public tokenizer data separately; test runs never download it.
+    import nltk
+    import requests
+    import socket
+    os.environ.setdefault("TIKTOKEN_CACHE_DIR", str(Path(__file__).resolve().parents[2] / ".playwright-mcp/b4-token-cache"))
+    nltk.download = blocked
+    requests.Session.send = blocked
+    socket.create_connection = blocked
 
 for name in list(os.environ):
     if name.startswith(("LLM_", "OPENAI_")):
@@ -66,4 +78,37 @@ with TemporaryDirectory(prefix="lloom-settings-browser-") as directory:
         raise ValueError("Use a dedicated lloom-settings-browser-* temporary directory")
     os.environ["LLOOM_DB_PATH"] = str(database)
     from app.main import create_app
-    uvicorn.run(create_app(), host="127.0.0.1", port=8001)
+    app = create_app()
+    if args.drafts:
+        from typing import Literal
+        from fastapi import HTTPException
+        from fastapi.responses import JSONResponse
+        from app.db import get_run, transaction, update_run_status, update_run_state
+        from app.jobs import now
+        app.state.fail_project_reads = False
+
+        @app.middleware("http")
+        async def controlled_read_failure(request, call_next):
+            if app.state.fail_project_reads and request.method == "GET" and request.url.path.startswith("/projects/"):
+                return JSONResponse({"detail": "Controlled read failure"}, status_code=503)
+            return await call_next(request)
+
+        @app.post("/__test__/availability")
+        def set_availability(fail: bool):
+            app.state.fail_project_reads = fail
+            return {"ok": True}
+
+        # State fixtures exist only in this isolated helper, never application code.
+        @app.post("/__test__/runs/{run_id}/state")
+        def seed_run_state(run_id: str, status: Literal["Draft", "Running"] = "Draft", cost: Literal["unchanged", "zero", "unavailable"] = "unchanged"):
+            with transaction(str(database)) as connection:
+                run = get_run(connection, run_id)
+                if run is None:
+                    raise HTTPException(404, "Run not found")
+                update_run_status(connection, run_id=run_id, status=status, previous_status=run["status"], updated_at=now())
+                if cost != "unchanged":
+                    estimate = {"available": cost == "zero", "total": 0, "steps": {}}
+                    update_run_state(connection, run_id=run_id, generation_estimate=estimate, score_estimate=estimate,
+                                     session_pickle=None, cost_so_far=None, elapsed_seconds=None, updated_at=now())
+            return {"ok": True}
+    uvicorn.run(app, host="127.0.0.1", port=8001)

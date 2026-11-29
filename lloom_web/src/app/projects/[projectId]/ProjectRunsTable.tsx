@@ -36,7 +36,7 @@ export default function ProjectRunsTable({
             <p className="mt-4 text-[15px] text-content-secondary">
                 {demo
                     ? "No runs yet. Choose New Run to configure your first analysis."
-                    : "No runs yet. Run creation is not connected yet."}
+                    : "No runs yet. Choose New Run to create a draft."}
             </p>
         );
     return (
@@ -62,72 +62,81 @@ export default function ProjectRunsTable({
                     </tr>
                 </thead>
                 <tbody>
-                    {[...project.runs]
-                        .sort((a, b) => b.created.localeCompare(a.created))
-                        .map((run) => (
-                            <tr key={run.id} className="border-t border-outline">
-                                <th scope="row" className="px-3 py-4 text-sm font-medium">
-                                    {run.name}
-                                </th>
-                                <td className="px-3 py-4 text-content-secondary">
-                                    {project.datasets.find(
-                                        (dataset) => dataset.id === run.datasetId,
-                                    )?.name ?? "Unavailable dataset"}
-                                </td>
-                                <td className="px-3 py-4">
-                                    <span
-                                        className={`inline-block min-w-[100px] rounded-full px-3 py-1 text-center font-medium ${run.status === "Completed" ? "bg-success-surface text-success" : run.status === "Running" || run.status === "Pending" ? "bg-info-surface text-primary" : run.status === "Failed" || run.status === "Cancelled" ? "bg-surface-subtle text-danger" : "bg-page text-content-secondary"}`}
-                                    >
-                                        {run.status}
-                                    </span>
-                                </td>
-                                <td className="px-3 py-4 text-content-secondary">
-                                    {run.status === "Completed" ? run.concepts : "—"}
-                                </td>
-                                <td className="px-3 py-4 whitespace-nowrap text-content-secondary">
-                                    <time dateTime={run.created}>
-                                        {dateFormatter.format(
-                                            new Date(
-                                                run.created.length === 10
-                                                    ? `${run.created}T00:00:00Z`
-                                                    : run.created,
-                                            ),
-                                        )}
-                                    </time>
-                                </td>
-                                <td className="px-3 py-4 whitespace-nowrap">
-                                    {!demo ? (
-                                        <span className="text-content-secondary">
-                                            Not connected yet
-                                        </span>
-                                    ) : run.temporary && run.status !== "Completed" ? (
-                                        <Link
-                                            aria-label={`View progress for ${run.name}`}
-                                            href={`/projects/${project.id}/runs/${encodeURIComponent(run.id)}/progress`}
-                                            className={actionClass}
-                                        >
-                                            View Progress
-                                        </Link>
-                                    ) : run.status === "Draft" ? (
-                                        <Link
-                                            aria-label={`Resume ${run.name}`}
-                                            href={`/projects/${project.id}/runs/new?draft=${encodeURIComponent(run.id)}`}
-                                            className={actionClass}
-                                        >
-                                            Resume
-                                        </Link>
-                                    ) : (
-                                        <Link
-                                            aria-label={`View results for ${run.name}`}
-                                            href={`/projects/${project.id}/runs/${encodeURIComponent(run.id)}/results`}
-                                            className={actionClass}
-                                        >
-                                            View Results
-                                        </Link>
+                    {(demo
+                        ? [...project.runs].sort((a, b) => b.created.localeCompare(a.created))
+                        : project.runs
+                    ).map((run) => (
+                        <tr key={run.id} className="border-t border-outline">
+                            <th scope="row" className="px-3 py-4 text-sm font-medium">
+                                {run.name}
+                            </th>
+                            <td className="px-3 py-4 text-content-secondary">
+                                {project.datasets.find((dataset) => dataset.id === run.datasetId)
+                                    ?.name ?? "Unavailable dataset"}
+                            </td>
+                            <td className="px-3 py-4">
+                                <span
+                                    className={`inline-block min-w-[100px] rounded-full px-3 py-1 text-center font-medium ${run.status === "Completed" ? "bg-success-surface text-success" : run.status === "Running" || run.status === "Pending" ? "bg-info-surface text-primary" : run.status === "Failed" || run.status === "Cancelled" ? "bg-surface-subtle text-danger" : "bg-page text-content-secondary"}`}
+                                >
+                                    {run.status}
+                                </span>
+                            </td>
+                            <td className="px-3 py-4 text-content-secondary">
+                                {run.status === "Completed" ? run.concepts : "—"}
+                            </td>
+                            <td className="px-3 py-4 whitespace-nowrap text-content-secondary">
+                                <time dateTime={run.created}>
+                                    {dateFormatter.format(
+                                        new Date(
+                                            run.created.length === 10
+                                                ? `${run.created}T00:00:00Z`
+                                                : run.created,
+                                        ),
                                     )}
-                                </td>
-                            </tr>
-                        ))}
+                                </time>
+                            </td>
+                            <td className="px-3 py-4 whitespace-nowrap">
+                                {!demo && run.status === "Draft" ? (
+                                    <Link
+                                        prefetch={false}
+                                        className={actionClass}
+                                        aria-label={`Review ${run.name}`}
+                                        href={`/projects/${encodeURIComponent(project.id)}/runs/${encodeURIComponent(run.id)}/review`}
+                                    >
+                                        Review
+                                    </Link>
+                                ) : !demo ? (
+                                    <span className="text-content-secondary">
+                                        Not connected yet
+                                    </span>
+                                ) : run.temporary && run.status !== "Completed" ? (
+                                    <Link
+                                        aria-label={`View progress for ${run.name}`}
+                                        href={`/projects/${project.id}/runs/${encodeURIComponent(run.id)}/progress`}
+                                        className={actionClass}
+                                    >
+                                        View Progress
+                                    </Link>
+                                ) : run.status === "Draft" ? (
+                                    <Link
+                                        aria-label={`Resume ${run.name}`}
+                                        href={`/projects/${project.id}/runs/new?draft=${encodeURIComponent(run.id)}`}
+                                        className={actionClass}
+                                    >
+                                        Resume
+                                    </Link>
+                                ) : (
+                                    <Link
+                                        aria-label={`View results for ${run.name}`}
+                                        href={`/projects/${project.id}/runs/${encodeURIComponent(run.id)}/results`}
+                                        className={actionClass}
+                                    >
+                                        View Results
+                                    </Link>
+                                )}
+                            </td>
+                        </tr>
+                    ))}
                 </tbody>
             </table>
         </div>
