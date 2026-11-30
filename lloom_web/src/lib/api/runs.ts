@@ -112,6 +112,29 @@ export async function saveDraft(projectId: string, body: unknown, runId?: string
         throw new ApiError("The backend returned an invalid run response.", "response");
     return run;
 }
+
+export async function renameRun(projectId: string, runId: string, name: string) {
+    await getProjectRun(projectId, runId);
+    const run = detail(
+        await requestJson(`/runs/${encodeURIComponent(runId)}/metadata`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ name }),
+            cache: "no-store",
+        }),
+    );
+    if (run.projectId !== projectId || run.id !== runId)
+        throw new ApiError("The backend returned an invalid run response.", "response");
+    return run;
+}
+
+export async function removeRun(projectId: string, runId: string) {
+    await getProjectRun(projectId, runId);
+    await requestJson(`/runs/${encodeURIComponent(runId)}`, {
+        method: "DELETE",
+        cache: "no-store",
+    });
+}
 export function draftFailure(error: unknown) {
     const status =
         error instanceof ApiError ? (error.status ?? (error.kind === "timeout" ? 504 : 502)) : 500;

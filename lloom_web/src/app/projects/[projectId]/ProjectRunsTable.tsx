@@ -97,14 +97,24 @@ export default function ProjectRunsTable({
                             </td>
                             <td className="px-3 py-4 whitespace-nowrap">
                                 {!demo && run.status === "Draft" ? (
-                                    <Link
-                                        prefetch={false}
-                                        className={actionClass}
-                                        aria-label={`Review ${run.name}`}
-                                        href={`/projects/${encodeURIComponent(project.id)}/runs/${encodeURIComponent(run.id)}/review`}
-                                    >
-                                        Review
-                                    </Link>
+                                    <span className="inline-flex flex-wrap gap-3">
+                                        <Link
+                                            prefetch={false}
+                                            className={actionClass}
+                                            aria-label={`Review ${run.name}`}
+                                            href={`/projects/${encodeURIComponent(project.id)}/runs/${encodeURIComponent(run.id)}/review`}
+                                        >
+                                            Review
+                                        </Link>
+                                        <Link
+                                            prefetch={false}
+                                            className={actionClass}
+                                            aria-label={`Settings for ${run.name}`}
+                                            href={`/projects/${encodeURIComponent(project.id)}/runs/${encodeURIComponent(run.id)}/settings`}
+                                        >
+                                            Settings
+                                        </Link>
+                                    </span>
                                 ) : !demo && run.status === "Completed" ? (
                                     <span className="inline-flex flex-wrap gap-3">
                                         <Link
@@ -121,18 +131,36 @@ export default function ProjectRunsTable({
                                         >
                                             Execution Summary
                                         </Link>
+                                        <Link
+                                            prefetch={false}
+                                            className={actionClass}
+                                            aria-label={`Settings for ${run.name}`}
+                                            href={`/projects/${encodeURIComponent(project.id)}/runs/${encodeURIComponent(run.id)}/settings`}
+                                        >
+                                            Settings
+                                        </Link>
                                     </span>
                                 ) : !demo ? (
-                                    <Link
-                                        prefetch={false}
-                                        className={actionClass}
-                                        aria-label={`View progress for ${run.name}`}
-                                        href={`/projects/${encodeURIComponent(project.id)}/runs/${encodeURIComponent(run.id)}/progress`}
-                                    >
-                                        {run.status === "Completed"
-                                            ? "View Summary"
-                                            : "View Progress"}
-                                    </Link>
+                                    <span className="inline-flex flex-wrap gap-3">
+                                        <Link
+                                            prefetch={false}
+                                            className={actionClass}
+                                            aria-label={`View progress for ${run.name}`}
+                                            href={`/projects/${encodeURIComponent(project.id)}/runs/${encodeURIComponent(run.id)}/progress`}
+                                        >
+                                            {run.status === "Completed"
+                                                ? "View Summary"
+                                                : "View Progress"}
+                                        </Link>
+                                        <Link
+                                            prefetch={false}
+                                            className={actionClass}
+                                            aria-label={`Settings for ${run.name}`}
+                                            href={`/projects/${encodeURIComponent(project.id)}/runs/${encodeURIComponent(run.id)}/settings`}
+                                        >
+                                            Settings
+                                        </Link>
+                                    </span>
                                 ) : run.temporary && run.status !== "Completed" ? (
                                     <Link
                                         aria-label={`View progress for ${run.name}`}

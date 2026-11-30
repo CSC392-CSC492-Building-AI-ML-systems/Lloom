@@ -1,5 +1,12 @@
 import { NextResponse } from "next/server";
-import { draftFailure, saveDraft, getProjectRun, executionFailure } from "@/lib/api/runs";
+import { revalidatePath } from "next/cache";
+import {
+    draftFailure,
+    saveDraft,
+    getProjectRun,
+    executionFailure,
+    removeRun,
+} from "@/lib/api/runs";
 export const runtime = "nodejs";
 const headers = { "Cache-Control": "no-store" };
 export async function GET(
@@ -32,6 +39,24 @@ export async function PATCH(
         return NextResponse.json(await saveDraft(projectId, body, runId), { headers });
     } catch (error) {
         const failure = draftFailure(error);
+        return NextResponse.json(failure.body, { status: failure.status, headers });
+    }
+}
+
+export async function DELETE(
+    _request: Request,
+    context: { params: Promise<{ projectId: string; runId: string }> },
+) {
+    const { projectId, runId } = await context.params;
+    try {
+        await removeRun(projectId, runId);
+        revalidatePath(`/projects/${encodeURIComponent(projectId)}`);
+        revalidatePath(
+            `/projects/${encodeURIComponent(projectId)}/runs/${encodeURIComponent(runId)}`,
+        );
+        return new Response(null, { status: 204, headers });
+    } catch (error) {
+        const failure = executionFailure(error);
         return NextResponse.json(failure.body, { status: failure.status, headers });
     }
 }

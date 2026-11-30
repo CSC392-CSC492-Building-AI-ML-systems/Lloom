@@ -393,6 +393,16 @@ def get_owned_run(connection: sqlite3.Connection, run_id: str, user_id: str) -> 
     return connection.execute("""SELECT r.* FROM runs r JOIN projects p ON p.id=r.project_id
         WHERE r.id=? AND p.owner_user_id=?""", (run_id, user_id)).fetchone()
 
+def run_has_active_work(connection: sqlite3.Connection, run_id: str) -> bool:
+    return connection.execute("""SELECT 1 FROM runs r LEFT JOIN jobs j ON j.run_id=r.id
+        WHERE r.id=? AND (r.status IN ('Pending','Running') OR j.status IN ('Pending','Running')) LIMIT 1""",
+        (run_id,)).fetchone() is not None
+
+def delete_run_records(connection: sqlite3.Connection, run_id: str) -> None:
+    """Remove a run's job history and serialized result/session in FK order."""
+    connection.execute("DELETE FROM jobs WHERE run_id=?", (run_id,))
+    connection.execute("DELETE FROM runs WHERE id=?", (run_id,))
+
 def get_owned_job(connection: sqlite3.Connection, job_id: str, user_id: str) -> sqlite3.Row | None:
     return connection.execute("""SELECT j.* FROM jobs j JOIN runs r ON r.id=j.run_id
         JOIN projects p ON p.id=r.project_id WHERE j.id=? AND p.owner_user_id=?""", (job_id, user_id)).fetchone()

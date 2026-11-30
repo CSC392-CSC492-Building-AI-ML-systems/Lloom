@@ -7,7 +7,7 @@ from uuid import uuid4
 
 import pandas as pd
 from fastapi import APIRouter, HTTPException, Request, status, Depends
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from text_lloom.errors import SafeExecutionError
 from text_lloom.workbench import lloom
 
@@ -23,6 +23,8 @@ from app.db import (
     transaction,
     update_run_config,
     update_run_draft,
+    run_has_active_work,
+    delete_run_records,
 )
 from app.jobs import RunNotStartable, job_response, now
 from app.settings import OPENAI_URL, close_models, read_configuration
@@ -57,6 +59,12 @@ class RunRequest(BaseModel):
     synthesisRounds: int
     automaticReview: bool
     name: str | None = None
+
+
+class RunMetadataUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
 
 
 # targetConcepts as a positive whole number, or None if it isn't one
@@ -289,12 +297,39 @@ def update_draft_run(run_id: str, body: RunRequest, request: Request, user: dict
             connection,
             run_id=run_id,
             dataset_id=dataset["id"],
-            name=body.name or run["name"],
+            # Name is managed by the metadata endpoint. A stale configuration
+            # editor must never overwrite a more recent rename.
+            name=run["name"],
             updated_at=now(),
             **draft,
         )
         run = run_response(connection, get_run(connection, run_id))
     return run
+
+
+@router.patch("/runs/{run_id}/metadata")
+def update_run_metadata(run_id: str, body: RunMetadataUpdate, request: Request, user: dict = Depends(require_authenticated)):
+    name = body.name.strip()
+    if not name:
+        raise HTTPException(422, {"name": "Enter a run name."})
+    with transaction(request.app.state.db_path, immediate=True) as connection:
+        run = get_owned_run(connection, run_id, user["id"])
+        if run is None:
+            raise HTTPException(404, "Run not found.")
+        connection.execute("UPDATE runs SET name=?, updated_at=? WHERE id=?", (name, now(), run_id))
+        result = run_response(connection, get_run(connection, run_id))
+    return result
+
+
+@router.delete("/runs/{run_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_run(run_id: str, request: Request, user: dict = Depends(require_authenticated)):
+    with transaction(request.app.state.db_path, immediate=True) as connection:
+        run = get_owned_run(connection, run_id, user["id"])
+        if run is None:
+            raise HTTPException(404, "Run not found.")
+        if run_has_active_work(connection, run_id):
+            raise HTTPException(409, "An active run cannot be deleted. Open Progress to check or cancel it.")
+        delete_run_records(connection, run_id)
 
 
 # What a run records about its models, in the shape the progress page reads
