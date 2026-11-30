@@ -236,3 +236,14 @@ def test_draft_client_cleanup_respects_ownership_and_event_loop(monkeypatch, own
         assert asyncio.run(request_draft(None, None, request)) == {"draft": True}
     assert [event for event, _ in seen] == (["create", "close"] if owned else ["create"])
     assert all(loop is seen[0][1] for _, loop in seen)
+
+
+
+# F4 Fixes, to check for backend-row-validation
+
+# Basic check 
+def test_same_id_and_text_column_returns_422(client):
+    response = client.post("/projects/p1/runs", json=config(documentIdColumn="text"))
+    assert response.status_code == 422
+    assert response.json()["detail"] == {"documentIdColumn":
+     "Choose ID col that is diff from text col."}
