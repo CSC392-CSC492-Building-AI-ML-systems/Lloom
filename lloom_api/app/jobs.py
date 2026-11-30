@@ -97,9 +97,9 @@ def load_session(connection, run_id: str, models: dict | None) -> Any:
     return session
 
 
-# get_pkl_str() pickles the session without its models. Saves the real cost and the
-# number of active concepts with it, so routes can show them without unpickling.
-# The other columns are passed as None, so they stay as they were.
+# get_pkl_str() pickles the session without its models. Saves the number of active
+# concepts with it, so routes can show it without unpickling. The cost is recorded
+# separately (record_spend). The other columns are passed as None, so they stay as they were.
 def save_session(connection, run_id: str, session: Any) -> None:
     update_run_state(
         connection,
@@ -107,8 +107,26 @@ def save_session(connection, run_id: str, session: Any) -> None:
         generation_estimate=None,
         score_estimate=None,
         session_pickle=session.get_pkl_str(),
-        cost_so_far=float(sum(session.cost.values())),
+        cost_so_far=None,
         concept_count=sum(1 for concept in session.concepts.values() if concept.active),
+        elapsed_seconds=None,
+        updated_at=now(),
+    )
+
+
+# Adds this attempt's spend to what earlier attempts recorded, whatever way it ended.
+# Every attempt starts from the draft's session, so session.cost only covers this attempt.
+# LLooM adds to session.cost after each batch of calls, so a failed or cancelled attempt
+# still knows what it spent; only calls in flight when it stopped are missed.
+def record_spend(connection, run_id: str, session: Any) -> None:
+    spent = get_run(connection, run_id)["cost_so_far"] + float(sum(session.cost.values()))
+    update_run_state(
+        connection,
+        run_id=run_id,
+        generation_estimate=None,
+        score_estimate=None,
+        session_pickle=None,
+        cost_so_far=spent,
         elapsed_seconds=None,
         updated_at=now(),
     )
@@ -217,6 +235,7 @@ class JobManager:
         # Nothing may escape this method: an exception here would vanish inside
         # the executor's Future and leave the job Running forever. Every way out
         # ends with the job and the run in a final status.
+        attempt = {}  # the session, once it is loaded
         try:
             time = now()
             with transaction(self.db_path) as connection:
@@ -254,6 +273,8 @@ class JobManager:
                 try:
                     with transaction(self.db_path) as connection:
                         session = load_session(connection, run_id, models)
+                    # Kept outside, so a failed or cancelled attempt can still record its spend
+                    attempt["session"] = session
                     await fn(session, self._progress(job_id))
                     return session
                 finally:
@@ -268,10 +289,14 @@ class JobManager:
             # can't disagree.
             with transaction(self.db_path) as connection:
                 save_session(connection, run_id, session)
+                record_spend(connection, run_id, session)
                 finish_job(connection, job_id, run_id, "Completed", None)
         except JobCancelled:
-            # The saved session is left as it was before the job started
+            # The saved session is left as it was before the job started, so a retry
+            # starts from the draft. Only what it spent is kept.
             with transaction(self.db_path) as connection:
+                if "session" in attempt:
+                    record_spend(connection, run_id, attempt["session"])
                 finish_job(connection, job_id, run_id, "Cancelled", None)
         except Exception as error:
             message = safe_message(error)
@@ -279,6 +304,8 @@ class JobManager:
                 message = stored_error(error.detail)
             logger.warning("Execution failed (%s)", failure_category(error))
             with transaction(self.db_path) as connection:
+                if "session" in attempt:
+                    record_spend(connection, run_id, attempt["session"])
                 finish_job(connection, job_id, run_id, "Failed", message)
 
     # Builds the progress(step, done, total) callback for one job

@@ -84,6 +84,13 @@ export function getResultsIndex(results: RunResults) {
     return index;
 }
 export const getConceptCounts = (results: RunResults) => getResultsIndex(results).counts;
+// Scores the run expected (every concept x every document) that have no known value:
+// a failed LLM call (null) or a missing record. Matches the backend's F6 failed share.
+export function unavailableScores(results: RunResults) {
+    const expected = results.concepts.length * results.documents.length;
+    const known = results.scores.filter((s) => s.score !== null).length;
+    return { unavailable: expected - known, expected };
+}
 export function sliceDocumentIds(results: RunResults, slice: DatasetSlice) {
     const index = getResultsIndex(results);
     let ids = index.sliceDocuments.get(slice);

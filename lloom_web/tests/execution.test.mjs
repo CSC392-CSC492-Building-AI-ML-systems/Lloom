@@ -86,6 +86,15 @@ test("fixed execution failure categories remain actionable and reject appended s
     }
 });
 
+test("F6 run failures show their own message, not the generic one", () => {
+    const { safeExecutionError } = sourceLoader()("lib/api/execution-contract.ts");
+    for (const message of [
+        "No concepts were generated. Try again, or change the seed or the dataset.",
+        "Most scores failed, so the results would be unreliable. Check the model settings and try again.",
+    ])
+        assert.equal(safeExecutionError(message), message);
+});
+
 test("raw retrieval failures cannot be logged by Next as thrown provider payloads", async (t) => {
     t.mock.method(globalThis, "fetch", async () =>
         Response.json({ detail: "private-synthetic-credential" }, { status: 500 }),

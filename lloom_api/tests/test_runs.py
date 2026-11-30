@@ -6,9 +6,13 @@ import time
 from functools import partial
 from types import SimpleNamespace
 
+import pandas as pd
 import pytest
+import text_lloom.concept_induction as ci
 import text_lloom.workbench as wb
 from fastapi.testclient import TestClient
+from text_lloom.concept_induction import FAILED_RATIONALE, FAILED_SCORE, SCORE_DF_OUT_COLS
+from text_lloom.errors import MESSAGES
 
 from app.db import create_dataset, create_project, get_run, transaction, update_run_state, update_run_status
 from authenticated_app import create_resource_test_app as create_app, get_models
@@ -147,16 +151,22 @@ def start_and_wait(client, run_id):
     raise AssertionError("the job did not finish")
 
 
-def test_start_generates_scores_and_records_the_results(client, fake_run):
+# The fake steps cost nothing, so give the draft's session a cost: every attempt
+# starts from it, so each one spends `cost`. Otherwise the saved total would be 0,
+# which is also what an unsaved cost looks like.
+def draft_that_costs(client, cost):
     run = create_draft(client)
-    # The fake steps cost nothing, so give the draft a cost. Otherwise the saved
-    # total would be 0, which is also what an unsaved cost looks like.
     session = saved_session(client, run["id"])
-    session.cost = {"earlier": 0.25}
+    session.cost = {"earlier": cost}
     with transaction(client.app.state.db_path) as connection:
         update_run_state(connection, run_id=run["id"], generation_estimate=None, score_estimate=None,
                          session_pickle=pickle.dumps(session), cost_so_far=None, elapsed_seconds=None,
                          updated_at=TIMESTAMP)
+    return run
+
+
+def test_start_generates_scores_and_records_the_results(client, fake_run):
+    run = draft_that_costs(client, 0.25)
 
     assert start_and_wait(client, run["id"])["status"] == "Completed"
 
@@ -345,3 +355,50 @@ def test_patch_with_same_id_and_text_column_returns_422(client):
             "Choose an ID column that is different from the text column."
     }
 
+
+# F6 ================================
+
+# Stands in for scoring one concept: every score fails (NaN), as when every LLM call
+# fails after its retries
+async def all_failed(concept, batch_i, concept_id, df, text_col, doc_id_col, model, batch_size, get_highlights, sess, threshold):
+    rows = [[doc_id, text, concept_id, concept.name, concept.prompt, FAILED_SCORE, FAILED_RATIONALE, "", None]
+            for doc_id, text in zip(df[doc_id_col], df[text_col])]
+    sess.results[concept_id] = pd.DataFrame(rows, columns=SCORE_DF_OUT_COLS)
+    return sess.results[concept_id]
+
+
+# fake_run fails 1 of 3 scores per concept (33%) and still ends Completed (tests above)
+def test_a_run_where_most_scores_fail_ends_failed(client, fake_run, monkeypatch):
+    monkeypatch.setattr(ci, "score_helper", all_failed)
+    job = start_and_wait(client, create_draft(client)["id"])
+    assert (job["status"], job["error"]) == ("Failed", MESSAGES["scores_failed"])
+
+
+def test_a_run_with_no_concepts_ends_failed(client, fake_run, monkeypatch):
+    async def no_concepts(cluster_df, doc_id_col, sess, **kwargs):
+        empty = pd.Series([], dtype=str)
+        return pd.DataFrame({doc_id_col: empty, "concept_name": empty, "concept_prompt": empty}), ""
+
+    monkeypatch.setattr(wb, "synthesize", no_concepts)
+    job = start_and_wait(client, create_draft(client)["id"])
+    assert (job["status"], job["error"]) == ("Failed", MESSAGES["no_concepts"])
+
+
+# A failed attempt still paid for every call it made
+def test_a_failed_run_reports_what_it_spent(client, fake_run, monkeypatch):
+    monkeypatch.setattr(ci, "score_helper", all_failed)
+    run = draft_that_costs(client, 0.25)
+    assert start_and_wait(client, run["id"])["status"] == "Failed"
+    assert client.get(f"/runs/{run['id']}").json()["actualCost"] == 0.25
+
+
+# Each attempt starts from the draft, so its cost is added to the earlier attempts'
+def test_a_retry_adds_to_the_earlier_spend(client, fake_run, monkeypatch):
+    working_score_helper = ci.score_helper
+    monkeypatch.setattr(ci, "score_helper", all_failed)
+    run = draft_that_costs(client, 0.25)
+    assert start_and_wait(client, run["id"])["status"] == "Failed"
+
+    monkeypatch.setattr(ci, "score_helper", working_score_helper)
+    assert start_and_wait(client, run["id"])["status"] == "Completed"
+    assert client.get(f"/runs/{run['id']}").json()["actualCost"] == 0.5

@@ -31,6 +31,8 @@ export function safeExecutionError(error: string | null): string | null {
         "The backend restarted before this attempt finished. Retry explicitly to start again.",
         "No model is configured. Open Model Settings before retrying.",
         "Execution failed. Check model settings and backend configuration before retrying.",
+        "No concepts were generated. Try again, or change the seed or the dataset.",
+        "Most scores failed, so the results would be unreliable. Check the model settings and try again.",
     ];
     return safe.includes(error)
         ? error

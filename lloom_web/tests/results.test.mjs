@@ -114,6 +114,16 @@ test("matches, nonmatches and unscored partition documents; overlap and conserva
     const empty = { ...result(), concepts: [], scores: [] };
     assert.equal(s.getConceptCounts(empty)[0].documentIds.length, 0);
 });
+test("unavailable scores count failed (null) and missing records against every concept x document", () => {
+    const s = sourceLoader()("lib/results/selectors.ts");
+    // 3 concepts x 4 documents = 12 expected; 5 known scores, 1 null and 6 with no record
+    assert.deepEqual({ ...s.unavailableScores(result()) }, { unavailable: 7, expected: 12 });
+    const complete = result();
+    complete.concepts = complete.concepts.slice(0, 1);
+    complete.documents = complete.documents.slice(0, 1);
+    complete.scores = complete.scores.slice(0, 1);
+    assert.deepEqual({ ...s.unavailableScores(complete) }, { unavailable: 0, expected: 1 });
+});
 test("slices preserve zero, boundaries and missing values; unsupported grouping stays isolated", () => {
     const s = sourceLoader()("lib/results/selectors.ts"),
         r = result();

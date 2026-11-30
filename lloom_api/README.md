@@ -147,6 +147,6 @@ cover categories, client ownership and custom logging limitations.
 Model credentials are encrypted at rest with the configured encryption key. Authentication and
 project ownership are implemented, but public-service abuse protections remain incomplete.
 Historical database backups, WAL files, freed SQLite pages, and log archives are not scrubbed.
-Cancellation is cooperative; failed attempts may incur unrecorded charges. Read [known
-limitations](../internal_docs/known-limitations.md), including incomplete scoring and
-result/export edge cases, before demonstrating the application.
+Cancellation is cooperative; calls in flight when an attempt fails or is cancelled may incur
+unrecorded charges. Read [known limitations](../internal_docs/known-limitations.md), including
+incomplete scoring and result/export edge cases, before demonstrating the application.

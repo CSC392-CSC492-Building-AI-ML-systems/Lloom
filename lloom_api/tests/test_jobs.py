@@ -16,6 +16,7 @@ from app.db import (
     get_run,
     initialize_database,
     transaction,
+    update_run_state,
 )
 from app.jobs import JobManager, cancel_job
 from app.jobs import JobCancelled
@@ -192,6 +193,63 @@ def test_cancelling_a_running_job_stops_it_at_its_next_progress_call(tmp_path):
     assert job["status"] == "Cancelled"
     assert run["status"] == "Cancelled"
     assert job["step"] == "Cluster"  # where it stopped
+    assert saved_label(run) == "before"
+
+
+# Spend: every attempt's cost is added to the run's, whatever way the job ends.
+# Earlier attempts already recorded `earlier`.
+def set_spent(path, run_id, earlier):
+    with transaction(path) as connection:
+        update_run_state(connection, run_id=run_id, generation_estimate=None, score_estimate=None,
+                         session_pickle=None, cost_so_far=earlier, elapsed_seconds=None, updated_at=TIMESTAMP)
+
+
+def test_a_finished_job_adds_its_spend_to_earlier_attempts(tmp_path):
+    path = make_database(tmp_path)
+    add_run(path, "run-1")
+    set_spent(path, "run-1", 0.2)
+
+    async def work(session, progress):
+        session.cost = {"Score": 0.3}
+
+    job_id = run_job(path, "run-1", work)
+    job, run = read_state(path, job_id, "run-1")
+    assert job["status"] == "Completed"
+    assert run["cost_so_far"] == pytest.approx(0.5)
+
+
+def test_a_job_that_raises_records_its_spend(tmp_path):
+    path = make_database(tmp_path)
+    add_run(path, "run-1")
+    set_spent(path, "run-1", 0.2)
+
+    async def work(session, progress):
+        session.cost = {"Score": 0.3}
+        session.label = "half scored"
+        raise ValueError("the model failed")
+
+    job_id = run_job(path, "run-1", work)
+    job, run = read_state(path, job_id, "run-1")
+    assert job["status"] == "Failed"
+    assert run["cost_so_far"] == pytest.approx(0.5)
+    assert saved_label(run) == "before"  # the spend is saved, the session isn't
+
+
+def test_a_cancelled_job_records_its_spend(tmp_path):
+    path = make_database(tmp_path)
+    add_run(path, "run-1")
+    set_spent(path, "run-1", 0.2)
+
+    async def work(session, progress):
+        session.cost = {"Cluster": 0.3}
+        with transaction(path) as connection:
+            assert cancel_job(connection, get_latest_job(connection, "run-1")["id"])
+        progress("Synthesize", 2, 5)  # raises JobCancelled
+
+    job_id = run_job(path, "run-1", work)
+    job, run = read_state(path, job_id, "run-1")
+    assert job["status"] == "Cancelled"
+    assert run["cost_so_far"] == pytest.approx(0.5)
     assert saved_label(run) == "before"
 
 

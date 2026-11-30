@@ -209,15 +209,15 @@ export default function BackendRunProgress({
                 </div>
                 <div>
                     <dt className="text-sm text-content-secondary">
-                        Reported successful-execution cost (USD)
+                        Recorded spend, all attempts (USD)
                     </dt>
                     <dd className="mt-1 text-lg font-medium">
                         {formatUsdCost(pendingAttempt ? null : run.actualCost)}
                     </dd>
                 </div>
                 <p className="text-xs text-content-secondary sm:col-span-2">
-                    No live spending is reported. Failed or cancelled attempts may incur unrecorded
-                    charges; a successful retry does not report cumulative spending. Saved estimates
+                    No live spending is reported. Includes failed and cancelled attempts; calls
+                    interrupted by an error or a server restart may not be recorded. Saved estimates
                     may be outdated.
                 </p>
             </dl>

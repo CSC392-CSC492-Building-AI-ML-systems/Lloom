@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 
-import { getConceptCounts } from "@/lib/results";
+import { getConceptCounts, unavailableScores } from "@/lib/results";
 import type { ConceptCounts, DatasetSlice, RunResults } from "@/lib/results";
 import { useResults } from "./ResultsProvider";
 import ResultExports from "./ResultExports";
@@ -146,6 +146,7 @@ function ExplorerContent({
         conceptHref(projectId, results.runId, row.id, groupingId, slice?.id ?? "all");
     const [notice, setNotice] = useState("");
     const rows = useMemo(() => getConceptCounts(results), [results]);
+    const missing = useMemo(() => unavailableScores(results), [results]);
     function onConcept(row: ConceptCounts) {
         setNotice(
             `Outlier: ${row.documentIds.length} documents. Outlier Details is not implemented. Outlier is a derived category, not a generated concept.`,
@@ -202,6 +203,20 @@ function ExplorerContent({
                     </div>
                 ))}
             </dl>
+            {missing.unavailable > 0 && (
+                <section aria-label="Unavailable scores" className={`${cardClass} border-danger`}>
+                    <p className="text-[15px]">
+                        <strong className="font-medium text-danger">
+                            {missing.unavailable.toLocaleString("en-US")} of{" "}
+                            {missing.expected.toLocaleString("en-US")} scores (
+                            {Math.round((100 * missing.unavailable) / missing.expected)}%) are
+                            unavailable
+                        </strong>{" "}
+                        because the model call failed. Those documents are shown as Unscored, not as
+                        non-matches. Retry the run if this is too many.
+                    </p>
+                </section>
+            )}
             <section aria-label="Run costs" className={cardClass}>
                 <dl className="grid gap-4 sm:grid-cols-2">
                     <div>
@@ -214,7 +229,7 @@ function ExplorerContent({
                         <dt className="text-sm text-content-secondary">
                             {source === "demo"
                                 ? "Actual cost (USD)"
-                                : "Reported cost of successful execution (USD)"}
+                                : "Recorded spend, all attempts (USD)"}
                         </dt>
                         <dd className="mt-1 text-lg font-medium">{formatUsdCost(actualCost)}</dd>
                     </div>
@@ -222,7 +237,7 @@ function ExplorerContent({
                 <p className="mt-3 text-sm text-content-secondary">
                     {source === "demo"
                         ? "Estimates are illustrative fixtures. No expenditure is measured by this demonstration."
-                        : "Reported successful execution may omit charges from earlier failed or cancelled attempts. Estimates may be outdated."}
+                        : "Includes failed and cancelled attempts. Calls interrupted by an error or a server restart may not be recorded. Estimates may be outdated."}
                 </p>
             </section>
             {source === "backend" && (

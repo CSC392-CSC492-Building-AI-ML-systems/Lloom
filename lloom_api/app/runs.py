@@ -8,6 +8,7 @@ from uuid import uuid4
 import pandas as pd
 from fastapi import APIRouter, HTTPException, Request, status, Depends
 from pydantic import BaseModel
+from text_lloom.errors import SafeExecutionError
 from text_lloom.workbench import lloom
 
 from app.db import (
@@ -34,6 +35,15 @@ SYNTHESIS_ROUNDS = (1, 2, 3)
 
 # Largest whole number JavaScript's Number.isSafeInteger accepts
 MAX_SAFE_INTEGER = 2**53 - 1
+
+# F6: a run with more failed scores than this fails, instead of showing mostly "Unscored" results
+MAX_FAILED_SHARE = 0.5
+
+
+# Share of the active concepts' scores that failed (NaN: no usable LLM answer)
+def failed_share(session) -> float:
+    scores = [df["score"] for c_id, df in session.results.items() if session.concepts[c_id].active]
+    return float(pd.concat(scores).isna().mean()) if scores else 1.0
 
 
 # The frontend's RunConfiguration, plus an optional run name.
@@ -165,7 +175,7 @@ async def request_draft(config: RunRequest, dataset: sqlite3.Row, request: Reque
 
 
 # The frontend's RunCosts, in US dollars. Both are None without a priced estimate:
-# a model with no price records a cost of 0. actualCost is written by B7.
+# a model with no price records a cost of 0. actualCost is written by the worker (jobs.py).
 def run_costs(run: sqlite3.Row) -> dict[str, float | None]:
     generation = json.loads(run["generation_estimate_json"] or "null")
     score = json.loads(run["score_estimate_json"] or "null")
@@ -173,7 +183,8 @@ def run_costs(run: sqlite3.Row) -> dict[str, float | None]:
         return {"estimatedCost": None, "actualCost": None}
     return {
         "estimatedCost": generation["total"] + score["total"],
-        "actualCost": run["cost_so_far"] if run["status"] == "Completed" else None,
+        # Every attempt's spend, failed and cancelled ones included (recorded by the worker)
+        "actualCost": run["cost_so_far"] if run["status"] in ("Completed", "Failed", "Cancelled") else None,
     }
 
 
@@ -336,6 +347,9 @@ def start_run(run_id: str, request: Request, user: dict = Depends(require_authen
             debug=False,
             progress=progress,
         )
+        # Otherwise LLooM's score() raises its notebook message, shown as the generic error
+        if not session.concepts:
+            raise SafeExecutionError("no_concepts")
         # Generation makes about (clusters x per-cluster) concepts, often far more than the
         # target. Keep the best `target` (LLooM's select_auto) and score only those, so the
         # run matches the setting and the estimate, which assumes `target` concepts.
@@ -348,6 +362,8 @@ def start_run(run_id: str, request: Request, user: dict = Depends(require_authen
             await session.score(debug=False, progress=progress)
         else:
             await session.score(score_all=True, debug=False, progress=progress)
+        if failed_share(session) > MAX_FAILED_SHARE:
+            raise SafeExecutionError("scores_failed")
 
     try:
         job_id = request.app.state.job_manager.submit(run_id, work, model_config)
