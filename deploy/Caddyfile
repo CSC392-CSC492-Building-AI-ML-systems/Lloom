@@ -1,0 +1,5 @@
+{$SITE_ADDRESS} {
+    encode zstd gzip
+    reverse_proxy web:3000
+    tls {$ACME_EMAIL}
+}

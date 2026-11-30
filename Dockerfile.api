@@ -1,0 +1,31 @@
+FROM python:3.11.11-slim-bookworm@sha256:081075da77b2b55c23c088251026fb69a7b2bf92471e491ff5fd75c192fd38e5 AS production
+
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 NLTK_DATA=/usr/local/share/nltk_data TIKTOKEN_CACHE_DIR=/usr/local/share/tiktoken
+WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential gcc g++ && rm -rf /var/lib/apt/lists/*
+COPY requirements-container.lock /app/requirements-container.lock
+COPY text_lloom/pyproject.toml /app/text_lloom/pyproject.toml
+COPY text_lloom/src /app/text_lloom/src
+COPY lloom_api/pyproject.toml /app/lloom_api/pyproject.toml
+COPY lloom_api/app /app/lloom_api/app
+RUN pip install --no-cache-dir -r requirements-container.lock && pip install --no-cache-dir --no-deps /app/text_lloom /app/lloom_api
+RUN python -m nltk.downloader -d "$NLTK_DATA" punkt_tab && python -c "import tiktoken; tiktoken.get_encoding('cl100k_base'); tiktoken.get_encoding('o200k_base')" && chmod -R a+rX "$NLTK_DATA" "$TIKTOKEN_CACHE_DIR"
+RUN useradd --create-home --uid 10001 appuser && mkdir -p /data && chown appuser:appuser /data
+USER appuser
+ENV LLOOM_DB_PATH=/data/lloom.db
+EXPOSE 8000
+CMD ["uvicorn", "app.main:app", "--app-dir", "/app/lloom_api", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]
+
+FROM python:3.11.11-slim-bookworm@sha256:081075da77b2b55c23c088251026fb69a7b2bf92471e491ff5fd75c192fd38e5 AS test
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 NLTK_DATA=/usr/local/share/nltk_data TIKTOKEN_CACHE_DIR=/usr/local/share/tiktoken PYTHONPATH=/app/lloom_api:/app/text_lloom/src:/app/lloom_api/tests
+WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential gcc g++ && rm -rf /var/lib/apt/lists/*
+COPY requirements-container.lock /app/requirements-container.lock
+COPY text_lloom/pyproject.toml /app/text_lloom/pyproject.toml
+COPY text_lloom/src /app/text_lloom/src
+COPY text_lloom/tests /app/text_lloom/tests
+COPY lloom_api/pyproject.toml /app/lloom_api/pyproject.toml
+COPY lloom_api/app /app/lloom_api/app
+COPY lloom_api/tests /app/lloom_api/tests
+COPY docs/public/data /app/docs/public/data
+RUN pip install --no-cache-dir -r requirements-container.lock && pip install --no-cache-dir --no-deps /app/text_lloom /app/lloom_api && pip install --no-cache-dir --no-deps pytest==9.2.0 iniconfig==2.3.1 pluggy==1.7.0 && python -m nltk.downloader -d "$NLTK_DATA" punkt_tab && python -c "import tiktoken; tiktoken.get_encoding('cl100k_base'); tiktoken.get_encoding('o200k_base')"
