@@ -244,6 +244,9 @@ def test_draft_client_cleanup_respects_ownership_and_event_loop(monkeypatch, own
 # Basic check, used to make sure the API rejects a run whos ID col is the same as text col.
 def test_same_id_and_text_column_returns_422(client):
     response = client.post("/projects/p1/runs", json=config(documentIdColumn="text"))
+
     assert response.status_code == 422
-    assert response.json()["detail"] == {"documentIdColumn":
-     "Choose ID col that is diff from text col."}
+    assert response.json()["detail"] == {"documentIdColumn":"Choose an ID column that is different from the text column."}
+
+
+

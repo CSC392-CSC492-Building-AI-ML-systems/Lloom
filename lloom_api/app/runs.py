@@ -83,8 +83,17 @@ def validate_configuration(config: RunRequest, dataset: sqlite3.Row | None) -> d
 # Runs before build_draft, so a bad dataset is rejected before any paid call.
 def validate_rows(config: RunRequest, df: pd.DataFrame) -> dict[str, str]:
     id_col = config.documentIdColumn
-    if id_col and id_col == config.textColumn:
-        return {"documentIdColumn": "Choose ID col that is different from the text col."}
+    if not id_col: 
+        return {}
+    if id_col == config.textColumn:
+        return {"documentIdColumn":"Choose an ID column that is different from the text column."}
+    # validate_configuration takes care of col DNE error
+    if id_col not in df.columns:
+        return {}
+    ids = df[id_col]
+    normalized_ids = ids.astype(str).str.strip()
+    if (ids.isna().any() or (normalized_ids == "").any() or normalized_ids.duplicated().any()):
+        return {"documentIdColumn":"Every row needs its own ID. This column has missing or repeated values."}
     return {}
 
 
@@ -192,6 +201,11 @@ def create_draft_run(project_id: str, body: RunRequest, request: Request):
 
         dataset = project_dataset(connection, project_id, body.datasetId)
         errors = validate_configuration(body, dataset)
+
+        # wiring in F4 backend fix, with new func
+        if not errors:
+            errors = validate_rows(body, read_dataset(dataset))
+
         if errors:
             raise HTTPException(422, errors)
 
@@ -225,6 +239,14 @@ def update_draft_run(run_id: str, body: RunRequest, request: Request):
 
         dataset = project_dataset(connection, run["project_id"], body.datasetId)
         errors = validate_configuration(body, dataset)
+
+        # validate config for F4 fix
+        # wiring in F4 backend fix, with new func
+        if not errors:
+            errors = validate_rows(body, read_dataset(dataset))
+
+
+
         if errors:
             raise HTTPException(422, errors)
 
