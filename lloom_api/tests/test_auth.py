@@ -154,11 +154,36 @@ def test_project_metadata_mutations_require_csrf(local_client):
     assert client.delete("/projects/missing", headers=headers).status_code == 404
 
 
+def test_dataset_mutations_require_csrf(local_client):
+    client, _ = local_client
+    sign_in(client)
+    headers = {"Origin": "http://localhost:3000"}
+    saved_csrf = client.cookies.get(CSRF_COOKIE)
+    client.cookies.delete(CSRF_COOKIE)
+    upload = client.post(
+        "/projects/missing/datasets",
+        files=[("files", ("x.csv", b"id,text\n1,hi\n", "text/csv"))],
+        headers=headers,
+    )
+    delete = client.delete("/projects/missing/datasets/missing", headers=headers)
+    assert upload.status_code == 403
+    assert delete.status_code == 403
+    client.cookies.set(CSRF_COOKIE, saved_csrf)
+    assert client.post(
+        "/projects/missing/datasets",
+        files=[("files", ("x.csv", b"id,text\n1,hi\n", "text/csv"))],
+        headers=headers,
+    ).status_code == 404
+    assert client.delete("/projects/missing/datasets/missing", headers=headers).status_code == 404
+
+
 def test_auth_required_on_every_resource_route(local_client):
     client, _ = local_client
     checks = [
         ("get", "/projects"), ("post", "/projects"),
         ("patch", "/projects/not-real"), ("delete", "/projects/not-real"),
+        ("post", "/projects/not-real/datasets"),
+        ("delete", "/projects/not-real/datasets/not-real"),
         ("get", "/settings/models"), ("put", "/settings/models"),
         ("post", "/settings/models/test"), ("post", "/projects/not-real/runs"),
         ("patch", "/runs/not-real"), ("post", "/runs/not-real/start"),

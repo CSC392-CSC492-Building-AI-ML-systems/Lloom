@@ -28,6 +28,9 @@ from app.db import (
     list_projects,
     list_projects_for_user,
     get_owned_project,
+    get_dataset,
+    dataset_is_referenced_by_run,
+    delete_dataset,
     project_has_active_work,
     delete_project_records,
     list_runs_for_project,
@@ -155,6 +158,70 @@ def serialize_dataset(row: sqlite3.Row) -> dict[str, Any]:
         "sampleRows": json.loads(row["sample_rows_json"]),
     }
 
+
+async def prepare_dataset_batch(uploads: list[UploadFile]) -> list[dict[str, Any]]:
+    """Parse and validate every upload before any database rows are written."""
+    if not uploads:
+        raise HTTPException(422, "Upload at least one dataset file.")
+
+    prepared = []
+    for upload in uploads:
+        filename = upload.filename or "dataset"
+        file_format, contents, dataframe = await parse_dataset(upload)
+        try:
+            metadata = dataset_metadata(dataframe)
+        except HTTPException as error:
+            detail = str(error.detail)
+            if not detail.startswith(f"{filename}:"):
+                detail = f"{filename}: {detail}"
+            raise HTTPException(error.status_code, detail) from error
+        prepared.append(
+            {
+                "filename": filename,
+                "format": file_format,
+                "contents": contents,
+                "metadata": metadata,
+            }
+        )
+    return prepared
+
+
+def insert_dataset_batch(
+    connection: sqlite3.Connection,
+    *,
+    project_id: str,
+    prepared: list[dict[str, Any]],
+    created_at: str,
+) -> list[dict[str, Any]]:
+    """Persist a fully validated upload batch in the caller's transaction."""
+    datasets = []
+    for item in prepared:
+        dataset_id = str(uuid4())
+        metadata = item["metadata"]
+        create_dataset(
+            connection,
+            dataset_id=dataset_id,
+            project_id=project_id,
+            name=item["filename"],
+            format=item["format"],
+            file_blob=item["contents"],
+            columns=metadata["columns"],
+            text_columns=metadata["textColumns"],
+            row_count=metadata["rowCount"],
+            sample_rows=metadata["sampleRows"],
+            id_column=None,
+            created_at=created_at,
+        )
+        datasets.append(
+            {
+                "id": dataset_id,
+                "name": item["filename"],
+                "format": item["format"],
+                **metadata,
+            }
+        )
+    return datasets
+
 # Converting the run row from the database into client directory 
 def serialize_run(row: sqlite3.Row) -> dict[str, Any]:
     run_response: dict[str, Any] = {
@@ -200,23 +267,7 @@ async def create_project_with_datasets(
     if not files:
         raise HTTPException(422, "Upload at least one dataset file.")
 
-    #Empty list that holds all parsed files
-    parsed_files = []
-
-    for upload in files:
-        # Unpacking returned file values
-        file_format, contents, dataframe = await parse_dataset(upload)
-
-        #adds a dict for this file into parsed_files
-        parsed_files.append(
-            {
-                "filename": upload.filename or "dataset",
-                "format": file_format,
-                "contents": contents,
-                "metadata": dataset_metadata(dataframe),
-            }
-        )
-
+    parsed_files = await prepare_dataset_batch(files)
 
     # Logs the timestamp, used to create everything for this request 
     created_at = time_now()
@@ -237,40 +288,12 @@ async def create_project_with_datasets(
             owner_user_id=user["id"],
         )
 
-        # holds clients dataset info
-        datasets = []
-
-        #each parsed file is parsed to save it 
-        for parsed_file in parsed_files:
-            dataset_id = str(uuid4())
-            #shortcut variable
-            metadata = parsed_file["metadata"]
-
-            #Saving one dataset row in database , linked to proj with project_id
-            create_dataset(
-                connection,
-                dataset_id=dataset_id,
-                project_id=project_id,
-                name=parsed_file["filename"],
-                format=parsed_file["format"],
-                file_blob=parsed_file["contents"],
-                columns=metadata["columns"],
-                text_columns=metadata["textColumns"],
-                row_count=metadata["rowCount"],
-                sample_rows=metadata["sampleRows"],
-                id_column=None,
-                created_at=created_at,
-            )
-
-            # adds dataset info into response list 
-            datasets.append(
-                {
-                    "id": dataset_id,
-                    "name": parsed_file["filename"],
-                    "format": parsed_file["format"],
-                    **metadata,
-                }
-            )
+        datasets = insert_dataset_batch(
+            connection,
+            project_id=project_id,
+            prepared=parsed_files,
+            created_at=created_at,
+        )
 
     # sends back new proj, has empty list of runs, to be populated later
     return {
@@ -401,4 +424,57 @@ def remove_project(
                 "This project has an active run. Cancel it or wait for it to finish before deleting the project.",
             )
         delete_project_records(connection, project_id)
+    return None
+
+
+@router.post("/{project_id}/datasets", status_code=status.HTTP_201_CREATED)
+async def add_project_datasets(
+    project_id: str,
+    request: Request,
+    files: Annotated[list[UploadFile] | None, File()] = None,
+    user: dict = Depends(require_authenticated),
+):
+    # Reject inaccessible project IDs before parsing; recheck under the write lock
+    # after parsing to serialize the insert against project deletion.
+    with transaction(request.app.state.db_path) as connection:
+        if get_owned_project(connection, project_id, user["id"]) is None:
+            raise HTTPException(404, "Project not found.")
+
+    prepared = await prepare_dataset_batch(files or [])
+    created_at = time_now()
+    with transaction(request.app.state.db_path, immediate=True) as connection:
+        if get_owned_project(connection, project_id, user["id"]) is None:
+            raise HTTPException(404, "Project not found.")
+        datasets = insert_dataset_batch(
+            connection,
+            project_id=project_id,
+            prepared=prepared,
+            created_at=created_at,
+        )
+    return {"datasets": datasets}
+
+
+@router.delete(
+    "/{project_id}/datasets/{dataset_id}", status_code=status.HTTP_204_NO_CONTENT
+)
+def remove_project_dataset(
+    project_id: str,
+    dataset_id: str,
+    request: Request,
+    user: dict = Depends(require_authenticated),
+):
+    # Project deletion and draft persistence use the same SQLite write lock.
+    # The reference check and delete therefore cannot race a new run association.
+    with transaction(request.app.state.db_path, immediate=True) as connection:
+        if get_owned_project(connection, project_id, user["id"]) is None:
+            raise HTTPException(404, "Project not found.")
+        dataset = get_dataset(connection, dataset_id)
+        if dataset is None or dataset["project_id"] != project_id:
+            raise HTTPException(404, "Dataset not found.")
+        if dataset_is_referenced_by_run(connection, dataset_id):
+            raise HTTPException(
+                409,
+                "This dataset is used by an existing run and cannot be deleted.",
+            )
+        delete_dataset(connection, project_id=project_id, dataset_id=dataset_id)
     return None

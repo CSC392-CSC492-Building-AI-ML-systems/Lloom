@@ -95,12 +95,14 @@ Effort: S (small), M (medium), L (large). Branch suggestions are illustrative; i
 
 ### Phase 5 — W5 Dataset management (separate PR)
 
-- **API:** owner-scoped `POST /projects/{id}/datasets` reuses existing upload parsing/validation; `DELETE /projects/{id}/datasets/{datasetId}` returns conflict if referenced by any run.
-- **UI:** enable Add Dataset on overview using existing dialog and validation; refresh project and run dataset choices after success; dataset removal in Settings/overview with reference explanation.
-- **Tests:** file parsing parity, validation, limits, refresh, ownership, referenced-dataset conflict.
-- **Files:** `app/projects.py`, upload/dialog components, project API client/state.
-- **Dependencies/acceptance:** Phase 3; no duplicate parser; referenced datasets cannot be removed.
-- **PR/effort:** `dataset-management`; M.
+- **Status:** Implemented on `feature/dataset-management`; manual acceptance was reported as successful overall, with individual checks not recorded here; merge is pending.
+- **API:** owner-scoped `POST /projects/{id}/datasets` reuses project-creation CSV/JSON parsing and metadata validation. Batches validate fully before transactional insertion. `DELETE /projects/{id}/datasets/{datasetId}` uses `BEGIN IMMEDIATE`, returns 404 for inaccessible resources, and returns 409 whenever any run references the dataset.
+- **UI:** Add Dataset uses the existing dialog, selection hook and validation worker. The project workspace shows dataset previews and deletion actions, refreshes after changes, explains reference restrictions, and presents an empty state with run creation disabled when no datasets remain. Demo projects remain read-only.
+- **Concurrency and rollback:** Upload rechecks project ownership under the write lock after parsing. Dataset deletion serializes against project deletion and run association writes. Batch insert and delete failures roll back transactionally. No schema migration was needed.
+- **Verification:** 419 backend/LLooM tests and 77 focused backend tests passed on the F6-integrated baseline; 49 frontend tests plus lint, typecheck and formatting checks passed. Production frontend build passed. Isolated Docker smoke exercised development login, project creation, multipart CSV+JSON upload through the Next.js BFF, project/run-page refresh, dataset deletion, and persistence of a project and dataset across container removal/recreation. Browser-level manual acceptance details were not independently recorded.
+- **Deletion limitation:** Deletion removes the dataset from the live database but does not guarantee erasure from historical backups or freed SQLite pages. Upload/resource limits remain deferred to W9.
+- **Dependencies/conflicts:** W3 ownership helpers and W4 transaction patterns are reused. F6 PR #66 is merged into `develop`; W5 does not edit `runs.py`.
+- **PR/effort:** `feature/dataset-management`; merge pending.
 
 ### Phase 6 — W6 Run Settings and management (separate PR)
 

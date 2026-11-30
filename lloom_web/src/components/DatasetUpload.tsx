@@ -16,6 +16,7 @@ type DatasetUploadProps = {
     idPrefix: string;
     embedded?: boolean;
     submissionError?: { detail: string } | null;
+    uploading?: boolean;
 };
 
 function fileType(file: File) {
@@ -38,6 +39,7 @@ export default function DatasetUpload({
     idPrefix,
     embedded = false,
     submissionError = null,
+    uploading = false,
     disabled = false,
     creation = false,
 }: DatasetUploadProps) {
@@ -76,7 +78,9 @@ export default function DatasetUpload({
                 not guaranteed.{" "}
                 {creation
                     ? "The backend validates again when you create the project."
-                    : "This demonstration does not upload files."}
+                    : uploading
+                      ? "The backend validates each file again before adding it to this project."
+                      : "This demonstration does not upload files."}
             </p>
             <div className="mt-4 border-t border-outline pt-4">
                 <div

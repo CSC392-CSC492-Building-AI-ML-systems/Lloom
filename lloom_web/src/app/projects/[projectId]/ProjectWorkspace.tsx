@@ -3,10 +3,13 @@
 import Link from "next/link";
 import { FileText, Settings } from "lucide-react";
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import type { Dataset } from "@/lib/api/types";
 import type { WorkspaceRun } from "./ProjectRunsTable";
 import ProjectRunsTable from "./ProjectRunsTable";
 import AddDatasetDialog from "@/components/AddDatasetDialog";
+import DatasetDeleteAction from "./DatasetDeleteAction";
+import { canCreateRun } from "./dataset-management-contract";
 
 const cardClass = "min-w-0 rounded-[14px] border border-outline bg-surface p-5 md:p-6";
 const headingClass = "border-l-[5px] border-primary pl-3 text-[23px] font-medium";
@@ -28,7 +31,9 @@ export default function ProjectWorkspace({
     project: WorkspaceProject;
     demo?: boolean;
 }) {
+    const router = useRouter();
     const [addingDataset, setAddingDataset] = useState(false);
+    const [datasetMutationPending, setDatasetMutationPending] = useState(false);
     const latestCompleted = project.runs
         .filter((run) => run.status === "Completed")
         .sort((a, b) => b.created.localeCompare(a.created))[0];
@@ -65,13 +70,23 @@ export default function ProjectWorkspace({
                             Project Settings
                         </Link>
                     )}
-                    <Link
-                        prefetch={false}
-                        href={`/projects/${project.id}/runs/new`}
-                        className={`flex min-h-[46px] min-w-[154px] items-center justify-center rounded-[9px] bg-primary px-4 text-[15px] font-medium text-on-primary hover:opacity-90 ${focusClass}`}
-                    >
-                        New Run
-                    </Link>
+                    {canCreateRun(project.datasets.length) ? (
+                        <Link
+                            prefetch={false}
+                            href={`/projects/${project.id}/runs/new`}
+                            className={`flex min-h-[46px] min-w-[154px] items-center justify-center rounded-[9px] bg-primary px-4 text-[15px] font-medium text-on-primary hover:opacity-90 ${focusClass}`}
+                        >
+                            New Run
+                        </Link>
+                    ) : (
+                        <span
+                            aria-disabled="true"
+                            title="Upload a dataset before creating a run."
+                            className="flex min-h-[46px] min-w-[154px] cursor-not-allowed items-center justify-center rounded-[9px] bg-primary px-4 text-[15px] font-medium text-on-primary opacity-50"
+                        >
+                            New Run
+                        </span>
+                    )}
                 </div>
             </div>
             <div className="grid gap-6 sm:grid-cols-3">
@@ -105,130 +120,144 @@ export default function ProjectWorkspace({
                             {project.datasets.map((dataset) => (
                                 <li
                                     key={dataset.id}
-                                    className="flex min-w-0 items-center gap-3 rounded-[9px] bg-surface-subtle px-3 py-4"
+                                    className="min-w-0 rounded-[9px] bg-surface-subtle px-3 py-4"
                                 >
-                                    <FileText
-                                        size={21}
-                                        className="shrink-0 text-content-secondary"
-                                        aria-hidden="true"
-                                    />
-                                    <div className="min-w-0 flex-1">
-                                        <h3 className="text-sm font-medium break-words">
-                                            {dataset.name}
-                                        </h3>
-                                        <p className="mt-2 text-[13px] text-content-secondary">
-                                            {dataset.rowCount.toLocaleString("en-US")} documents ·{" "}
-                                            {dataset.format}
-                                        </p>
-                                        {!demo && (
-                                            <details className="mt-2 text-[13px] text-content-secondary">
-                                                <summary className="cursor-pointer rounded text-primary focus-visible:outline-2 focus-visible:outline-primary">
-                                                    Columns and preview
-                                                </summary>
-                                                <p className="mt-2 break-words">
-                                                    Columns: {dataset.columns.join(", ") || "None"}
-                                                </p>
-                                                <p className="mt-1 break-words">
-                                                    Text columns:{" "}
-                                                    {dataset.textColumns.join(", ") || "None"}
-                                                </p>
-                                                {dataset.sampleRows.length ? (
-                                                    <div
-                                                        role="region"
-                                                        aria-label={`${dataset.name} preview`}
-                                                        tabIndex={0}
-                                                        className="mt-2 max-h-48 overflow-auto rounded border border-outline focus-visible:outline-2 focus-visible:outline-primary"
-                                                    >
-                                                        <table className="w-full text-left text-xs">
-                                                            <caption className="sr-only">
-                                                                First sample rows of {dataset.name}
-                                                            </caption>
-                                                            <thead>
-                                                                <tr>
-                                                                    {dataset.columns.map(
-                                                                        (column) => (
-                                                                            <th
-                                                                                key={column}
-                                                                                scope="col"
-                                                                                className="px-2 py-1 font-medium"
+                                    <div className="flex min-w-0 items-start gap-3">
+                                        <FileText
+                                            size={21}
+                                            className="mt-0.5 shrink-0 text-content-secondary"
+                                            aria-hidden="true"
+                                        />
+                                        <div className="min-w-0 flex-1">
+                                            <h3 className="text-sm font-medium break-words">
+                                                {dataset.name}
+                                            </h3>
+                                            <p className="mt-2 text-[13px] text-content-secondary">
+                                                {dataset.rowCount.toLocaleString("en-US")} documents
+                                                · {dataset.format}
+                                            </p>
+                                            {!demo && (
+                                                <details className="mt-2 text-[13px] text-content-secondary">
+                                                    <summary className="cursor-pointer rounded text-primary focus-visible:outline-2 focus-visible:outline-primary">
+                                                        Columns and preview
+                                                    </summary>
+                                                    <p className="mt-2 break-words">
+                                                        Columns:{" "}
+                                                        {dataset.columns.join(", ") || "None"}
+                                                    </p>
+                                                    <p className="mt-1 break-words">
+                                                        Text columns:{" "}
+                                                        {dataset.textColumns.join(", ") || "None"}
+                                                    </p>
+                                                    {dataset.sampleRows.length ? (
+                                                        <div
+                                                            role="region"
+                                                            aria-label={`${dataset.name} preview`}
+                                                            tabIndex={0}
+                                                            className="mt-2 max-h-48 overflow-auto rounded border border-outline focus-visible:outline-2 focus-visible:outline-primary"
+                                                        >
+                                                            <table className="w-full text-left text-xs">
+                                                                <caption className="sr-only">
+                                                                    First sample rows of{" "}
+                                                                    {dataset.name}
+                                                                </caption>
+                                                                <thead>
+                                                                    <tr>
+                                                                        {dataset.columns.map(
+                                                                            (column) => (
+                                                                                <th
+                                                                                    key={column}
+                                                                                    scope="col"
+                                                                                    className="px-2 py-1 font-medium"
+                                                                                >
+                                                                                    {column}
+                                                                                </th>
+                                                                            ),
+                                                                        )}
+                                                                    </tr>
+                                                                </thead>
+                                                                <tbody>
+                                                                    {dataset.sampleRows.map(
+                                                                        (row, index) => (
+                                                                            <tr
+                                                                                key={index}
+                                                                                className="border-t border-outline"
                                                                             >
-                                                                                {column}
-                                                                            </th>
+                                                                                {dataset.columns.map(
+                                                                                    (column) => (
+                                                                                        <td
+                                                                                            key={
+                                                                                                column
+                                                                                            }
+                                                                                            className="max-w-64 min-w-24 px-2 py-1 break-words"
+                                                                                        >
+                                                                                            {row[
+                                                                                                column
+                                                                                            ] ?? ""}
+                                                                                        </td>
+                                                                                    ),
+                                                                                )}
+                                                                            </tr>
                                                                         ),
                                                                     )}
-                                                                </tr>
-                                                            </thead>
-                                                            <tbody>
-                                                                {dataset.sampleRows.map(
-                                                                    (row, index) => (
-                                                                        <tr
-                                                                            key={index}
-                                                                            className="border-t border-outline"
-                                                                        >
-                                                                            {dataset.columns.map(
-                                                                                (column) => (
-                                                                                    <td
-                                                                                        key={column}
-                                                                                        className="max-w-64 min-w-24 px-2 py-1 break-words"
-                                                                                    >
-                                                                                        {row[
-                                                                                            column
-                                                                                        ] ?? ""}
-                                                                                    </td>
-                                                                                ),
-                                                                            )}
-                                                                        </tr>
-                                                                    ),
-                                                                )}
-                                                            </tbody>
-                                                        </table>
-                                                    </div>
-                                                ) : (
-                                                    <p className="mt-2">
-                                                        No sample rows available.
-                                                    </p>
-                                                )}
-                                            </details>
-                                        )}
+                                                                </tbody>
+                                                            </table>
+                                                        </div>
+                                                    ) : (
+                                                        <p className="mt-2">
+                                                            No sample rows available.
+                                                        </p>
+                                                    )}
+                                                </details>
+                                            )}
+                                        </div>
                                     </div>
+                                    {!demo && (
+                                        <DatasetDeleteAction
+                                            projectId={project.id}
+                                            datasetId={dataset.id}
+                                            datasetName={dataset.name}
+                                            referenceCount={
+                                                project.runs.filter(
+                                                    (run) => run.datasetId === dataset.id,
+                                                ).length
+                                            }
+                                            disabled={datasetMutationPending}
+                                            onPendingChange={setDatasetMutationPending}
+                                            onDeleted={() => router.refresh()}
+                                            onConflict={() => router.refresh()}
+                                        />
+                                    )}
                                 </li>
                             ))}
                         </ul>
                     ) : (
                         <p className="mt-4 text-[15px] text-content-secondary">
-                            No datasets yet. Additional dataset uploads are not connected yet.
+                            No datasets yet. Add a CSV or JSON dataset to configure a run.
                         </p>
                     )}
                     <button
                         type="button"
-                        disabled={!demo}
-                        aria-describedby={!demo ? "add-dataset-unavailable" : undefined}
-                        onClick={() => {
-                            if (demo) setAddingDataset(true);
-                        }}
-                        className={`mt-4 disabled:cursor-not-allowed disabled:opacity-50 min-h-11 w-full rounded-[9px] border border-primary px-3 text-[15px] font-medium text-primary hover:bg-surface-subtle ${focusClass}`}
+                        disabled={datasetMutationPending}
+                        onClick={() => setAddingDataset(true)}
+                        className={`mt-4 min-h-11 w-full rounded-[9px] border border-primary px-3 text-[15px] font-medium text-primary hover:bg-surface-subtle disabled:cursor-not-allowed disabled:opacity-50 ${focusClass}`}
                     >
                         + Add Dataset
                     </button>
-                    {!demo && (
-                        <p
-                            id="add-dataset-unavailable"
-                            className="mt-2 text-sm text-content-secondary"
-                        >
-                            Adding datasets to existing projects is not yet supported.
-                        </p>
-                    )}
                 </section>
             </div>
             <p className="text-xs text-content-secondary">
                 {demo
                     ? "Fixture project preview — datasets and runs are illustrative. Nothing is uploaded or executed."
-                    : "Drafts and execution status are saved. Open a run to review or track execution. Completed runs provide persisted results and exports. Adding datasets to existing projects is not yet supported."}
+                    : "Drafts and execution status are saved. Open a run to review or track execution. Completed runs provide persisted results and exports."}
             </p>
-            {demo && addingDataset && (
+            {addingDataset && (
                 <AddDatasetDialog
+                    projectId={demo ? undefined : project.id}
                     projectName={project.name}
+                    demo={demo}
                     onClose={() => setAddingDataset(false)}
+                    onUploaded={() => router.refresh()}
                 />
             )}
         </div>
