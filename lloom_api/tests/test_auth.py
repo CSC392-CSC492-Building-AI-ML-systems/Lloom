@@ -139,10 +139,26 @@ def test_unsafe_authenticated_requests_require_csrf_and_matching_origin(local_cl
     assert client.post("/auth/logout", headers={"Origin": "http://localhost:3000"}).status_code == 204
 
 
+def test_project_metadata_mutations_require_csrf(local_client):
+    client, _ = local_client
+    sign_in(client)
+    headers = {"Origin": "http://localhost:3000"}
+    saved_csrf = client.cookies.get(CSRF_COOKIE)
+    client.cookies.delete(CSRF_COOKIE)
+    assert client.patch("/projects/missing", json={"name": "Name", "description": ""}, headers=headers).status_code == 403
+    assert client.delete("/projects/missing", headers=headers).status_code == 403
+    client.cookies.set(CSRF_COOKIE, saved_csrf)
+    # A valid Origin and session-bound CSRF token pass authentication and reach
+    # the route, where the inaccessible project is consistently reported as 404.
+    assert client.patch("/projects/missing", json={"name": "Name", "description": ""}, headers=headers).status_code == 404
+    assert client.delete("/projects/missing", headers=headers).status_code == 404
+
+
 def test_auth_required_on_every_resource_route(local_client):
     client, _ = local_client
     checks = [
         ("get", "/projects"), ("post", "/projects"),
+        ("patch", "/projects/not-real"), ("delete", "/projects/not-real"),
         ("get", "/settings/models"), ("put", "/settings/models"),
         ("post", "/settings/models/test"), ("post", "/projects/not-real/runs"),
         ("patch", "/runs/not-real"), ("post", "/runs/not-real/start"),

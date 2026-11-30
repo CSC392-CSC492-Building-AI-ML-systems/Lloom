@@ -12,6 +12,8 @@ from text_lloom.errors import quiet_provider_logs, safe_errors, safe_message
 from app.db import (
     fail_interrupted_jobs,
     get_job,
+    get_owned_job,
+    get_owned_run,
     get_latest_job,
     initialize_database,
     transaction,
@@ -25,6 +27,7 @@ from app.auth import (
     validate_auth_settings,
 )
 from app.settings import configured_models, close_models, router as settings_router
+from app.credentials import encryption_key
 # lloom_api/lloom.db, independent of the current directory
 DEFAULT_DB_PATH = Path(__file__).resolve().parent.parent / "lloom.db"
 
@@ -34,7 +37,10 @@ FRONTEND_ORIGINS = ["http://localhost:3000"]
 
 # Still callable without arguments; app instances bind their own database path.
 def get_models(db_path: str | None = None) -> dict:
-    return configured_models(db_path or os.environ.get("LLOOM_DB_PATH", str(DEFAULT_DB_PATH)))
+    # Compatibility helper for unauthenticated internal callers deliberately has
+    # no server-credential fallback. API routes/workers use the user-bound factory.
+    return configured_models(db_path or os.environ.get("LLOOM_DB_PATH", str(DEFAULT_DB_PATH)),
+                             {"id": "", "identity_provider": "google"})
 
 
 _default_get_models = get_models
@@ -84,9 +90,14 @@ def create_app(get_models: Callable[[], dict] = get_models, auth_settings=None) 
     app.state.db_path = os.environ.get("LLOOM_DB_PATH", str(DEFAULT_DB_PATH))
     app.state.owns_models = get_models is _default_get_models
     app.state.get_models = partial(get_models, app.state.db_path) if app.state.owns_models else get_models
+    if app.state.owns_models:
+        app.state.get_models_for_user = lambda user, config=None: configured_models(
+            app.state.db_path, user, app.state.auth_settings, config)
+    else:
+        app.state.get_models_for_user = lambda user, config=None: app.state.get_models()
     # On app.state so routes can reach it later (B7 calls submit)
     app.state.job_manager = JobManager(
-        app.state.db_path, app.state.get_models,
+        app.state.db_path, app.state.get_models_for_user,
         close_models=close_models if app.state.owns_models else None,
     )
 
@@ -100,6 +111,8 @@ def create_app(get_models: Callable[[], dict] = get_models, auth_settings=None) 
     @app.on_event("startup")
     def create_database():
         validate_auth_settings(app.state.auth_settings)
+        if app.state.auth_settings.app_env == "production" and encryption_key() is None:
+            raise RuntimeError("MODEL_CREDENTIAL_ENCRYPTION_KEY is required in production.")
         with safe_errors():
             initialize_database(app.state.db_path)
         # No worker exists yet, so any job still Pending or Running was cut off
@@ -133,6 +146,9 @@ def create_app(get_models: Callable[[], dict] = get_models, auth_settings=None) 
     @app.post("/runs/{run_id}/cancel")
     def cancel_run(run_id: str, user: dict = Depends(require_authenticated)):
         with transaction(app.state.db_path) as connection:
+            run = get_owned_run(connection, run_id, user["id"])
+            if run is None:
+                raise HTTPException(status_code=404, detail="Run not found.")
             job = get_latest_job(connection, run_id)
             if job is None:
                 raise HTTPException(status_code=404, detail="That run has no job")
@@ -144,7 +160,7 @@ def create_app(get_models: Callable[[], dict] = get_models, auth_settings=None) 
     @app.get("/jobs/{job_id}")
     def read_job(job_id: str, user: dict = Depends(require_authenticated)):
         with transaction(app.state.db_path) as connection:
-            job = get_job(connection, job_id)
+            job = get_owned_job(connection, job_id, user["id"])
         if job is None:
             raise HTTPException(status_code=404, detail="Job not found")
         return job_response(job)

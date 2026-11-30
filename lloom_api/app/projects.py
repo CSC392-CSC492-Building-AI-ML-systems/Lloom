@@ -14,8 +14,11 @@ from fastapi import (
     HTTPException, 
     Request,
     UploadFile, 
-    status
+    status,
+    Depends,
 )
+from pydantic import BaseModel, ConfigDict
+from app.auth import require_authenticated
 
 from app.db import (
     create_dataset,
@@ -23,8 +26,13 @@ from app.db import (
     get_project,
     list_datasets_for_project,
     list_projects,
+    list_projects_for_user,
+    get_owned_project,
+    project_has_active_work,
+    delete_project_records,
     list_runs_for_project,
     transaction,
+    update_project_metadata,
     update_project_last_opened,
 )
 from app.runs import run_costs
@@ -34,6 +42,13 @@ from app.runs import run_costs
 # Creates a collection of routes, where every route you add,
 # gets projects prefix and is placed under the projects heading in the API docs
 router = APIRouter(prefix="/projects", tags=["projects"])
+
+
+class ProjectMetadataUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    description: str = ""
 
 # returns current time as a string
 def time_now() -> str:
@@ -177,6 +192,7 @@ async def create_project_with_datasets(
     description: Annotated[str, Form()] = "",
     # Optional list of uploaded files
     files: Annotated[list[UploadFile] | None, File()] = None,
+    user: dict = Depends(require_authenticated),
 ):
     if not name.strip():
         raise HTTPException(422, "Project name is required.")
@@ -218,6 +234,7 @@ async def create_project_with_datasets(
             description=description.strip(),
             created_at=created_at,
             last_opened_at=created_at,
+            owner_user_id=user["id"],
         )
 
         # holds clients dataset info
@@ -271,9 +288,9 @@ async def create_project_with_datasets(
 @router.get("")
 
 # Get project handler
-def get_projects(request: Request):
+def get_projects(request: Request, user: dict = Depends(require_authenticated)):
     with transaction(request.app.state.db_path) as connection:
-        rows = list_projects(connection)
+        rows = list_projects_for_user(connection, user["id"])
 
     return [
         {
@@ -296,10 +313,11 @@ def get_projects(request: Request):
 def get_project_by_id(
     project_id: str,
     request: Request,
+    user: dict = Depends(require_authenticated),
 ):  
     with transaction(request.app.state.db_path) as connection:
         # searching for proj via proj id 
-        project = get_project(connection, project_id)
+        project = get_owned_project(connection, project_id, user["id"])
 
         # No proj found case
         if project is None:
@@ -327,3 +345,60 @@ def get_project_by_id(
         "datasets": [serialize_dataset(dataset) for dataset in datasets],
         "runs": [serialize_run(run) for run in runs],
     }
+
+
+@router.patch("/{project_id}")
+def patch_project(
+    project_id: str,
+    body: ProjectMetadataUpdate,
+    request: Request,
+    user: dict = Depends(require_authenticated),
+):
+    name = body.name.strip()
+    description = body.description.strip()
+    if not name:
+        raise HTTPException(422, "Project name is required.")
+
+    # Serialize metadata edits with deletion. Ownership is checked after acquiring
+    # the write lock, so a concurrent delete cannot turn this into an orphaned write.
+    with transaction(request.app.state.db_path, immediate=True) as connection:
+        project = get_owned_project(connection, project_id, user["id"])
+        if project is None:
+            raise HTTPException(404, "Project not found.")
+        update_project_metadata(
+            connection,
+            project_id=project_id,
+            name=name,
+            description=description,
+        )
+        updated = get_owned_project(connection, project_id, user["id"])
+
+    return {
+        "id": updated["id"],
+        "name": updated["name"],
+        "description": updated["description"],
+        "created": updated["created_at"],
+        "lastOpened": updated["last_opened_at"],
+    }
+
+
+@router.delete("/{project_id}", status_code=status.HTTP_204_NO_CONTENT)
+def remove_project(
+    project_id: str,
+    request: Request,
+    user: dict = Depends(require_authenticated),
+):
+    # BEGIN IMMEDIATE serializes this check with JobManager.submit's run claim and
+    # job insert: either deletion wins and submit sees no run, or submit wins and
+    # this request sees Pending/Running work and returns 409.
+    with transaction(request.app.state.db_path, immediate=True) as connection:
+        project = get_owned_project(connection, project_id, user["id"])
+        if project is None:
+            raise HTTPException(404, "Project not found.")
+        if project_has_active_work(connection, project_id):
+            raise HTTPException(
+                409,
+                "This project has an active run. Cancel it or wait for it to finish before deleting the project.",
+            )
+        delete_project_records(connection, project_id)
+    return None

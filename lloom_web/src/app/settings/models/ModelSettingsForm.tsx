@@ -460,7 +460,8 @@ export default function ModelSettingsForm() {
                         <p id="settings-key-help" className="mt-3 text-xs text-content-secondary">
                             Leave blank to preserve a previously saved UI key. Environment
                             credentials cannot be saved this way; enter a new key to save them as UI
-                            settings. Keys are stored by the local backend and never returned.
+                            settings. Keys are encrypted at rest for this account and never
+                            returned.
                         </p>
                     </fieldset>
                     <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-outline pt-3">

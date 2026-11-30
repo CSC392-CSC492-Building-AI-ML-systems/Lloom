@@ -28,7 +28,6 @@ export default function ProjectWorkspace({
     project: WorkspaceProject;
     demo?: boolean;
 }) {
-    const [notice, setNotice] = useState("");
     const [addingDataset, setAddingDataset] = useState(false);
     const latestCompleted = project.runs
         .filter((run) => run.status === "Completed")
@@ -52,18 +51,20 @@ export default function ProjectWorkspace({
                     <p className="mt-1 text-base text-content-secondary">{project.description}</p>
                 </div>
                 <div className="flex flex-wrap items-center gap-5">
-                    <button
-                        type="button"
-                        onClick={() =>
-                            setNotice(
-                                "Project settings are not implemented yet. No settings have been changed.",
-                            )
-                        }
-                        className={`flex min-h-[46px] items-center gap-1 rounded px-2 text-[15px] text-content-secondary hover:bg-surface-subtle ${focusClass}`}
-                    >
-                        <Settings size={18} aria-hidden="true" />
-                        Project Settings
-                    </button>
+                    {demo ? (
+                        <span className="flex min-h-[46px] items-center gap-1 rounded px-2 text-[15px] text-content-secondary">
+                            <Settings size={18} aria-hidden="true" />
+                            Demo project settings are read-only
+                        </span>
+                    ) : (
+                        <Link
+                            href={`/projects/${encodeURIComponent(project.id)}/settings`}
+                            className={`flex min-h-[46px] items-center gap-1 rounded px-2 text-[15px] text-content-secondary hover:bg-surface-subtle ${focusClass}`}
+                        >
+                            <Settings size={18} aria-hidden="true" />
+                            Project Settings
+                        </Link>
+                    )}
                     <Link
                         prefetch={false}
                         href={`/projects/${project.id}/runs/new`}
@@ -219,14 +220,6 @@ export default function ProjectWorkspace({
                     )}
                 </section>
             </div>
-            <p
-                role="status"
-                aria-live="polite"
-                aria-atomic="true"
-                className="text-sm text-content-secondary empty:hidden"
-            >
-                {notice}
-            </p>
             <p className="text-xs text-content-secondary">
                 {demo
                     ? "Fixture project preview — datasets and runs are illustrative. Nothing is uploaded or executed."

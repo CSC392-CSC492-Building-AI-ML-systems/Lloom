@@ -48,6 +48,9 @@ def make_database(tmp_path):
     initialize_database(path)
 
     with transaction(path) as connection:
+        connection.execute("""INSERT INTO users
+            (id,identity_provider,provider_sub,created_at,updated_at)
+            VALUES ('test-user','development','test-user',?,?)""", (TIMESTAMP, TIMESTAMP))
         create_project(
             connection,
             project_id="project-1",
@@ -55,6 +58,7 @@ def make_database(tmp_path):
             description="",
             created_at=TIMESTAMP,
             last_opened_at=TIMESTAMP,
+            owner_user_id="test-user",
         )
         create_dataset(
             connection,

@@ -11,12 +11,14 @@ from fastapi.testclient import TestClient
 from openai import AuthenticationError, RateLimitError
 
 import app.settings as settings
-from app.db import get_settings, initialize_database, save_settings, transaction
+from app.db import get_user_model_settings, initialize_database, save_user_model_settings, transaction
+from app.credentials import encryption_key, generate_key
 from authenticated_app import create_resource_test_app as create_app, get_models
 from text_lloom.llm import DEFAULT_MODEL_NAMES
 from offline import offline  # Autouse protection even without the optional -p offline flag.
 
 KEY = "test-secret-never-echo-this"
+TEST_USER = {"id": "test-user", "identity_provider": "development"}
 ENV = {
     "LLM_BASE_URL": "http://localhost:11434/v1/",
     "LLM_API_KEY": "test-local-secret",
@@ -31,6 +33,10 @@ ENV = {
 def clean_environment(monkeypatch):
     for name in (*ENV, "OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_LOG"):
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("MODEL_CREDENTIAL_ENCRYPTION_KEY", generate_key())
+    monkeypatch.setenv("APP_ENV", "development")
+    monkeypatch.setenv("LLM_DEV_AUTH_BYPASS", "true")
+    monkeypatch.setenv("OAUTH_TRANSACTION_SECRET", generate_key())
 
 
 @pytest.fixture
@@ -54,7 +60,7 @@ def test_unconfigured_metadata_and_no_body_test(client):
     assert api.get("/settings/models").json() == {"provider": "openai", "model": "default", "hasKey": False}
     assert api.post("/settings/models/test").status_code == 400
     with pytest.raises(HTTPException) as error:
-        get_models(path)
+        api.app.state.get_models_for_user(TEST_USER)
     assert error.value.detail == "No model configured"
 
 
@@ -65,7 +71,7 @@ def test_save_get_and_construct_models(client, model):
     assert response.status_code == 200
     assert response.json() == {"provider": "openai", "model": model, "hasKey": True}
     assert KEY not in api.get("/settings/models").text
-    models = get_models(path)
+    models = api.app.state.get_models_for_user(TEST_USER)
     expected = DEFAULT_MODEL_NAMES if model == "default" else {**DEFAULT_MODEL_NAMES, **{role: model for role in ("distill_model", "synth_model", "score_model")}}
     assert names(models) == expected
     assert all(str(item.client.base_url) == settings.OPENAI_URL for item in models.values())
@@ -78,7 +84,7 @@ def test_blank_key_keeps_saved_credential_and_persists_across_app_instances(clie
     assert put(api, "gpt-4o", "  ").status_code == 200
     assert api.put("/settings/models", json={"provider": "openai", "model": "gpt-4o"}).status_code == 200
     with transaction(path) as connection:
-        assert get_settings(connection)["api_key"] == KEY
+        assert get_user_model_settings(connection, "test-user", encryption_key())["api_key"] == KEY
     with TestClient(create_app()) as other:
         assert other.get("/settings/models").json()["model"] == "gpt-4o"
 
@@ -89,7 +95,7 @@ def test_blank_key_never_copies_environment_credentials(client, monkeypatch):
     assert put(api, key="").status_code == 400
     assert api.post("/settings/models/test", json={"provider": "openai", "model": "default", "apiKey": ""}).status_code == 400
     with transaction(path) as connection:
-        assert get_settings(connection) is None
+        assert get_user_model_settings(connection, "test-user", encryption_key()) is None
 
 
 def test_configuration_precedence_and_custom_env_models(client, monkeypatch):
@@ -100,14 +106,14 @@ def test_configuration_precedence_and_custom_env_models(client, monkeypatch):
         monkeypatch.setenv(name, value)
     response = api.get("/settings/models").json()
     assert response == {"provider": "other", "model": "local-chat", "hasKey": True, "baseUrl": ENV["LLM_BASE_URL"]}
-    models = get_models(path)
+    models = api.app.state.get_models_for_user(TEST_USER)
     assert models["score_model"].name == "local-chat"
     assert models["cluster_model"].name == "local-embed"
     asyncio.run(settings.close_models(models))
     assert put(api).status_code == 200
     monkeypatch.setenv("LLM_COST", KEY)  # Bad env must not override saved settings.
     assert api.get("/settings/models").json()["provider"] == "openai"
-    models = get_models(path)
+    models = api.app.state.get_models_for_user(TEST_USER)
     assert names(models) == DEFAULT_MODEL_NAMES
     asyncio.run(settings.close_models(models))
 
@@ -116,7 +122,7 @@ def test_openai_environment_defaults_are_fresh_and_not_rerouted(client, monkeypa
     api, path = client
     monkeypatch.setenv("OPENAI_API_KEY", KEY)
     monkeypatch.setenv("OPENAI_BASE_URL", "http://do-not-use.invalid/v1")
-    first, second = get_models(path), get_models(path)
+    first, second = (api.app.state.get_models_for_user(TEST_USER), api.app.state.get_models_for_user(TEST_USER))
     assert names(first) == DEFAULT_MODEL_NAMES
     assert all(first[role].client is not second[role].client for role in first)
     assert all(str(model.client.base_url) == settings.OPENAI_URL for model in first.values())
@@ -140,7 +146,7 @@ def test_invalid_environment_does_not_fall_back_or_echo_values(client, monkeypat
     assert response.status_code == 400
     assert KEY not in response.text + caplog.text
     with pytest.raises(HTTPException) as error:
-        get_models(path)
+        api.app.state.get_models_for_user(TEST_USER)
     assert KEY not in str(error.value)
 
 
@@ -151,13 +157,13 @@ def test_incomplete_saved_configuration_does_not_fall_back(client, monkeypatch, 
     api, path = client
     monkeypatch.setenv("OPENAI_API_KEY", "test-fallback")
     with transaction(path) as connection:
-        save_settings(connection, provider=row[0], model=row[1], api_key=row[2])
+        save_user_model_settings(connection, "test-user", row[0], row[1], row[2], encryption_key())
     if not row[2]:
         assert api.get("/settings/models").json()["hasKey"] is False
     else:
         assert api.get("/settings/models").status_code == 400
     with pytest.raises(HTTPException):
-        get_models(path)
+        api.app.state.get_models_for_user(TEST_USER)
 
 
 @pytest.mark.parametrize("body", [
@@ -214,7 +220,7 @@ def test_test_call_is_bounded_and_unsaved_settings_do_not_persist(client, monkey
     assert client_used.timeout == 10.0 and client_used.max_retries == 0
     assert client_used.is_closed()
     with transaction(path) as connection:
-        assert get_settings(connection) is None
+        assert get_user_model_settings(connection, "test-user", encryption_key()) is None
 
 
 @pytest.mark.parametrize("body", [None, "null", "blank"])
@@ -284,9 +290,10 @@ def test_app_factory_keeps_its_database_path(client, monkeypatch, tmp_path):
     other_path = str(tmp_path / "other.db")
     initialize_database(other_path)
     with transaction(other_path) as connection:
-        save_settings(connection, provider="openai", model="gpt-4o", api_key=KEY)
+        connection.execute("INSERT INTO users (id,identity_provider,provider_sub,created_at,updated_at) VALUES ('test-user','development','test-user','t','t')")
+        save_user_model_settings(connection, "test-user", "openai", "gpt-4o", KEY, encryption_key())
     monkeypatch.setenv("LLOOM_DB_PATH", other_path)
-    bound = api.app.state.get_models()
+    bound = api.app.state.get_models_for_user(TEST_USER)
     assert names(bound) == DEFAULT_MODEL_NAMES
     assert api.app.state.owns_models is True
     asyncio.run(settings.close_models(bound))
@@ -299,7 +306,7 @@ def test_unsaved_test_does_not_change_existing_settings(client, monkeypatch):
     monkeypatch.setattr(AsyncCompletions, "create", AsyncMock(return_value=SimpleNamespace(choices=[])))
     assert api.post("/settings/models/test", json={"provider": "openai", "model": "gpt-4o", "apiKey": "different-test-key"}).json()["ok"] is True
     with transaction(path) as connection:
-        saved = get_settings(connection)
+        saved = get_user_model_settings(connection, "test-user", encryption_key())
     assert saved["api_key"] == KEY and saved["model"] == "default"
 
 

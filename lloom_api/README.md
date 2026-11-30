@@ -26,8 +26,13 @@ set "APP_ORIGIN=http://localhost:3000"
 set "SESSION_COOKIE_SECURE=false"
 set "LLM_DEV_AUTH_BYPASS=true"
 for /f %i in ('python -c "import secrets; print(secrets.token_urlsafe(48))"') do set "OAUTH_TRANSACTION_SECRET=%i"
-python -m uvicorn app.main:app --app-dir lloom_api --host 127.0.0.1 --port 8000 --no-access-log
+for /f %i in ('python -c "import secrets,base64; print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode().rstrip('='))"') do @echo MODEL_CREDENTIAL_ENCRYPTION_KEY=%i>>.env
+python -m uvicorn app.main:app --app-dir lloom_api --env-file .env --host 127.0.0.1 --port 8000 --no-access-log
 ```
+
+Generate and append the encryption key only once; `.env` is ignored and must be retained for
+the lifetime of the named database. On later starts, omit the generation line and reuse `.env`.
+Back up the key separately from the SQLite file.
 
 macOS/Linux, from the same directory:
 
@@ -46,15 +51,20 @@ for a fresh demo; never delete a database to switch providers. Start the
 [frontend](../lloom_web/README.md#setup), open `/settings/models`, enter/save your own API key,
 then Test Connection and follow the [UI walkthrough](../README.md#real-ui-walkthrough).
 The key field stays empty on retrieval; **Credential configured** is metadata only.
-Alternatively supply `OPENAI_API_KEY` through a private process environment or ignored file;
-do not run the clearing commands above if deliberately using that alternative.
+For the web application, model settings and API keys are user-specific. Keys are encrypted at
+rest with AES-256-GCM and are never returned to the browser. Google users must configure their
+own key. A developer environment fallback is available only to the explicit local development
+account when `APP_ENV=development` and `LLM_DEV_AUTH_BYPASS=true`; hosted users never inherit
+operator environment credentials. Existing notebook/library environment configuration remains
+unchanged.
 
 ## Configuration and provider switching
 
-Precedence: **saved UI settings -> developer `LLM_*` -> `OPENAI_API_KEY` default mix**.
-An invalid existing configuration fails instead of silently falling through.
+Web precedence: **this user's saved settings -> explicitly enabled local developer `LLM_*` or
+`OPENAI_API_KEY` fallback**. Google-authenticated users without saved credentials receive a
+configuration error; provider/operator credentials are not used as fallback.
 
-## Authentication (W2)
+## Authentication and ownership (W2/W3)
 
 FastAPI owns Google OIDC login and opaque, SQLite-backed seven-day sessions. For non-Docker
 development, install the API project alongside the library:
@@ -65,9 +75,9 @@ python -m pip install -e text_lloom -e "lloom_api[dev]"
 
 Google credentials and the independent OAuth transaction signing secret stay server-side.
 The optional local development sign-in is off unless explicitly enabled and cannot start in
-production. W2 does not add ownership: signed-in accounts can still access shared prototype
-data and global model settings, so public deployment remains prohibited until W3 ownership
-and W9 safeguards land. See [deployment setup](../deploy/README.md#local-development-authentication-windows-cmd)
+production. W3 scopes projects to their owner and encrypts each user's model credentials. Legacy
+projects remain unowned until explicitly adopted. Public deployment remains prohibited until
+W9 production safeguards land. See [deployment setup](../deploy/README.md#local-development-authentication-windows-cmd)
 for the local and Google OAuth configuration.
 
 The browser session and CSRF cookies are HttpOnly; Next.js forwards only those auth cookies to
@@ -76,13 +86,20 @@ session-bound CSRF value whose hash is stored with the session. `/auth/me` and a
 responses are marked `Cache-Control: no-store, private`. Google access and refresh tokens are
 not stored.
 
-- Saved settings are OpenAI-only and global to that SQLite database. Blank-key saves preserve
-  an existing stored UI key, but cannot copy environment credentials into SQLite.
+- Saved web settings are OpenAI-only and scoped to the signed-in user. Blank-key saves preserve
+  only that user's saved UI key, and never copy developer environment credentials into SQLite.
+- Configure `MODEL_CREDENTIAL_ENCRYPTION_KEY` as a stable random 32-byte base64url value before
+  saving credentials. Keep it outside SQLite, the web frontend, Docker images, and source
+  control. Losing or replacing it prevents decryption; backup and rotation procedures are in
+  [deployment setup](../deploy/README.md).
+- Projects created before ownership migration are deliberately unowned. See deployment setup
+  for the explicit local-only adoption CLI and backup requirement.
 - Developer providers appear read-only as `other`, with sanitized `baseUrl`. **Configure
   OpenAI instead** does not persist until Save; saving overrides environment configuration
   for that database. Return to effective configuration discards unsaved edits.
-- Saved settings affect subsequent operations; restart for environment changes. Estimates,
-  execution and retries can therefore use different effective model configurations.
+- Draft estimates use the owner's current settings. A running execution holds an in-memory
+  snapshot; changing settings does not alter that job. A retry uses the owner's then-current
+  settings. Restart only for developer environment configuration changes.
 - `LLOOM_DB_PATH` defaults to `lloom_api/lloom.db`; relative overrides resolve from the working
   directory. Prefer absolute paths. There is no settings-reset or draft-delete endpoint.
   Keep separate Ollama/OpenAI database paths and restart against the desired one; existing
@@ -104,6 +121,18 @@ OpenAI settings without persisting. The probe uses at most five chat output toke
 seconds, no retries and no embedding request. It is not a full pipeline/embedding health check.
 Provider failures return `ok:false` with safe text; missing configuration is 400.
 
+Project metadata is managed by authenticated, CSRF-protected endpoints:
+
+- `PATCH /projects/{project_id}` accepts `{ "name": "…", "description": "…" }`, trims both
+  values, rejects a blank name with 422, and returns the updated project summary. It does not
+  alter analysis records.
+- `DELETE /projects/{project_id}` returns 204 after deleting the project's jobs, runs,
+  datasets, and project row in one `BEGIN IMMEDIATE` transaction. It returns 404 for missing or
+  inaccessible projects and 409 while any associated run or job is Pending or Running.
+- Deletion leaves users, sessions, and model settings intact. Dataset file bytes and serialized
+  result sessions are held in SQLite rows. This removes them from the live database logically;
+  it does not securely overwrite freed SQLite pages or erase existing database backups.
+
 ## Testing, security and limitations
 
 [Offline testing](../internal_docs/testing.md) is the canonical guide for isolated databases,
@@ -115,8 +144,9 @@ Errors are sanitized before persistence and again during serialization, includin
 errors. Successful result content is preserved. [Security details](../internal_docs/web-architecture.md#security-boundary)
 cover categories, client ownership and custom logging limitations.
 
-Credentials are stored in plaintext SQLite for this prototype. W2 adds authentication but not
-per-user isolation or public-service abuse protection. Historical
-records/log archives are not scrubbed. Cancellation is cooperative; calls in flight when an
-attempt fails or is cancelled may incur unrecorded charges. Read [known limitations](../internal_docs/known-limitations.md), including
+Model credentials are encrypted at rest with the configured encryption key. Authentication and
+project ownership are implemented, but public-service abuse protections remain incomplete.
+Historical database backups, WAL files, freed SQLite pages, and log archives are not scrubbed.
+Cancellation is cooperative; calls in flight when an attempt fails or is cancelled may incur
+unrecorded charges. Read [known limitations](../internal_docs/known-limitations.md), including
 incomplete scoring and result/export edge cases, before demonstrating the application.

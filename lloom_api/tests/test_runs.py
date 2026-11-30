@@ -30,7 +30,7 @@ def client(monkeypatch, tmp_path, fake_models):
     with TestClient(create_app(get_models=fake_models)) as client:
         with transaction(client.app.state.db_path) as connection:
             create_project(connection, project_id="p1", name="Reviews", description="",
-                           created_at=TIMESTAMP, last_opened_at=TIMESTAMP)
+                           created_at=TIMESTAMP, last_opened_at=TIMESTAMP, owner_user_id="test-user")
             create_dataset(connection, dataset_id="d1", project_id="p1", name="reviews.csv", format="CSV",
                            file_blob=CSV, columns=["doc_id", "text", "rating"], text_columns=["text"],
                            row_count=3, sample_rows=[], id_column=None, created_at=TIMESTAMP)
@@ -218,11 +218,15 @@ def test_a_failed_run_can_be_started_again(client, fake_run, monkeypatch):
 
 
 @pytest.mark.parametrize("model", ["default", "gpt-4o-mini"])
-def test_saved_settings_are_used_for_drafts_and_background_runs(client, fake_run, model):
+def test_saved_settings_are_used_for_drafts_and_background_runs(client, fake_run, model, monkeypatch):
     app = client.app
+    from app.credentials import generate_key
+    from app.settings import configured_models
+    monkeypatch.setenv("MODEL_CREDENTIAL_ENCRYPTION_KEY", generate_key())
     app.state.owns_models = True
     app.state.get_models = partial(get_models, app.state.db_path)
-    app.state.job_manager.get_models = app.state.get_models
+    app.state.get_models_for_user = lambda user, config=None: configured_models(app.state.db_path, user, app.state.auth_settings, config)
+    app.state.job_manager.get_models = app.state.get_models_for_user
     app.state.job_manager.close_models = close_models
     response = client.put("/settings/models", json={"provider": "openai", "model": model, "apiKey": "dummy-merge-test"})
     assert response.status_code == 200
@@ -231,6 +235,24 @@ def test_saved_settings_are_used_for_drafts_and_background_runs(client, fake_run
     assert client.patch(f"/runs/{run['id']}", json=config(targetConcepts="8")).status_code == 200
     assert start_and_wait(client, run["id"])["status"] == "Completed"
     assert client.get(f"/runs/{run['id']}").json()["model"] == {"provider": "openai", "model": model}
+
+
+def test_job_uses_start_time_user_settings_snapshot(client, fake_run, monkeypatch):
+    from app.credentials import generate_key
+    from app.settings import configured_models
+    monkeypatch.setenv("MODEL_CREDENTIAL_ENCRYPTION_KEY", generate_key())
+    app = client.app
+    app.state.owns_models = True
+    app.state.get_models_for_user = lambda user, config=None: configured_models(app.state.db_path, user, app.state.auth_settings, config)
+    selected = []
+    app.state.job_manager.submit = lambda run_id, work, model_config=None: selected.append(model_config.copy()) or "job-snapshot"
+    body = {"provider": "openai", "model": "default", "apiKey": "snapshot-key-one"}
+    assert client.put("/settings/models", json=body).status_code == 200
+    run = create_draft(client)
+    assert client.post(f"/runs/{run['id']}/start").json() == {"jobId": "job-snapshot"}
+    assert selected[0]["api_key"] == "snapshot-key-one"
+    assert client.put("/settings/models", json={**body, "apiKey": "snapshot-key-two"}).status_code == 200
+    assert selected[0]["api_key"] == "snapshot-key-one"
 
 
 @pytest.mark.parametrize("owned, fails", [(True, False), (True, True), (False, False), (False, True)])
@@ -261,6 +283,77 @@ def test_draft_client_cleanup_respects_ownership_and_event_loop(monkeypatch, own
         assert asyncio.run(request_draft(None, None, request)) == {"draft": True}
     assert [event for event, _ in seen] == (["create", "close"] if owned else ["create"])
     assert all(loop is seen[0][1] for _, loop in seen)
+
+
+
+# F4 Fixes, to check for backend-row-validation
+
+# Basic check, used to make sure the API rejects a run whos ID col is the same as text col.
+def test_same_id_and_text_column_returns_422(client):
+    response = client.post("/projects/p1/runs", json=config(documentIdColumn="text"))
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == {"documentIdColumn":"Choose an ID column that is different from the text column."}
+
+
+
+# New F4 and tests and helpers, for further backend testing. 
+
+# creates a dataset, based off client, dataset_id, and csv
+
+def add_dataset(client, dataset_id, csv):
+    with transaction(client.app.state.db_path) as connection:
+        create_dataset(
+            connection,
+            dataset_id=dataset_id,
+            project_id="p1",
+            name=f"{dataset_id}.csv",
+            format="CSV",
+            file_blob=csv,
+            columns=["doc_id", "text"],
+            text_columns=["text"],
+            row_count=3,
+            sample_rows=[],
+            id_column=None,
+            created_at=TIMESTAMP,
+        )
+
+
+
+@pytest.mark.parametrize("csv", [
+    b"doc_id,text\n1,Late.\n1,Cold.\n2,Fine.\n",
+    b"doc_id,text\n1,Late.\n,Cold.\n2,Fine.\n",
+])
+
+
+
+# non unique Id test 
+def test_ids_that_are_not_unique_return_422(client, csv):
+    add_dataset(client, "d2", csv)
+
+    response = client.post("/projects/p1/runs", json=config(datasetId="d2"))
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == {
+        "documentIdColumn":
+            "Every row needs its own ID. This column has missing or repeated values."
+    }
+
+
+# checks that deiting an existing draft run, can't be used to sneak in an ID col = text col.
+def test_patch_with_same_id_and_text_column_returns_422(client):
+    run = create_draft(client)
+
+    response = client.patch(
+        f"/runs/{run['id']}",
+        json=config(documentIdColumn="text"),
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == {
+        "documentIdColumn":
+            "Choose an ID column that is different from the text column."
+    }
 
 
 # F6 ================================
