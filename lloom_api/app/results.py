@@ -3,11 +3,12 @@ import json
 from typing import Any, Literal
 
 import pandas as pd
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, HTTPException, Request, Response, Depends
 from text_lloom.concept_induction import get_groupings
 
-from app.db import get_run, transaction
+from app.db import get_owned_run, transaction
 from app.jobs import load_session
+from app.auth import require_authenticated
 
 router = APIRouter(prefix="/runs", tags=["results"])
 
@@ -19,9 +20,9 @@ MAX_NUMERIC_BINS = 5
 # The run's saved session, without models (nothing here calls an LLM).
 # 404 for an unknown run, 409 for one that hasn't Completed. Checks the status, not the
 # pickle: a Draft (and a Failed or Cancelled retry) also has one, its unscored session.
-def saved_session(request: Request, run_id: str):
+def saved_session(request: Request, run_id: str, user: dict):
     with transaction(request.app.state.db_path) as connection:
-        run = get_run(connection, run_id)
+        run = get_owned_run(connection, run_id, user["id"])
         if run is None:
             raise HTTPException(404, "Run not found.")
         if run["status"] != "Completed" or run["session_pickle"] is None:
@@ -71,8 +72,8 @@ def grouping(df: pd.DataFrame, column: str) -> dict[str, Any] | None:
 
 
 @router.get("/{run_id}/results")
-def get_results(run_id: str, request: Request):
-    run, session = saved_session(request, run_id)
+def get_results(run_id: str, request: Request, user: dict = Depends(require_authenticated)):
+    run, session = saved_session(request, run_id, user)
     df = session.in_df
     text_col, id_col = session.doc_col, session.doc_id_col
     other_cols = [c for c in df.columns if c not in (text_col, id_col)]
@@ -119,8 +120,8 @@ def get_results(run_id: str, request: Request):
 
 # Low priority: no page has an export button yet
 @router.get("/{run_id}/export")
-def export(run_id: str, request: Request, format: Literal["csv", "json"] = "csv"):
-    _, session = saved_session(request, run_id)
+def export(run_id: str, request: Request, format: Literal["csv", "json"] = "csv", user: dict = Depends(require_authenticated)):
+    _, session = saved_session(request, run_id, user)
     if format == "csv":
         content, media_type = session.export_df().to_csv(index=False), "text/csv"
     else:
