@@ -15,7 +15,9 @@ npm run dev -- --hostname 127.0.0.1 --port 3000
 ```
 
 Open http://localhost:3000. Real modes need FastAPI on 8000; without it, Home and Model
-Settings show connection errors. Direct fixture routes below still work independently.
+Settings cannot authenticate. Start FastAPI with the explicit local development authentication
+settings in [the API README](../lloom_api/README.md#openai-demo), then sign in with the local
+development account. Fixture demonstrations below remain available after sign-in.
 
 `LLOOM_API_BASE_URL` is server-only and defaults to `http://localhost:8000`.
 For overrides copy this directory's `.env.example` to `.env.local`: `copy .env.example .env.local`
@@ -26,6 +28,9 @@ configuration. The root `.env` is a separate Python-provider example.
 ## Fixture demo
 
 These URLs contain illustrative data, not uploaded datasets or real model output:
+
+The project pages require a valid session. In development, enable the explicit local auth
+bypass described above; production requires Google sign-in and never exposes an auth bypass.
 
 | Demo | URL |
 |---|---|

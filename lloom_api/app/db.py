@@ -55,116 +55,160 @@ def initialize_database(path: str) -> None:
 
     try:
         version = connection.execute("PRAGMA user_version").fetchone()[0]
-        if version > 1:
-            raise RuntimeError(f"Database schema version {version} is newer than this application supports (1).")
+        if version > 2:
+            raise RuntimeError(f"Database schema version {version} is newer than this application supports (2).")
+        if version == 0:
+            # Migration 1 is the original idempotent schema. It safely adopts legacy
+            # databases by creating any missing objects without altering existing rows.
+            connection.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS projects (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    description TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    last_opened_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS datasets (
+                    id TEXT PRIMARY KEY,
+                    project_id TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    format TEXT NOT NULL CHECK (format IN ('CSV', 'JSON')),
+                    file_blob BLOB NOT NULL,
+                    columns_json TEXT NOT NULL DEFAULT '[]',
+                    text_columns_json TEXT NOT NULL DEFAULT '[]',
+                    row_count INTEGER NOT NULL DEFAULT 0,
+                    sample_rows_json TEXT NOT NULL DEFAULT '[]',
+                    id_column TEXT,
+                    created_at TEXT NOT NULL,
+                    FOREIGN KEY (project_id) REFERENCES projects(id)
+                );
+
+                CREATE TABLE IF NOT EXISTS runs (
+                    id TEXT PRIMARY KEY,
+                    project_id TEXT NOT NULL,
+                    dataset_id TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    config_json TEXT NOT NULL DEFAULT '{}',
+                    status TEXT NOT NULL CHECK (
+                        status IN (
+                            'Draft',
+                            'Pending',
+                            'Running',
+                            'Completed',
+                            'Failed',
+                            'Cancelled'
+                        )
+                    ),
+                    params_json TEXT NOT NULL DEFAULT '{}',
+                    generation_estimate_json TEXT,
+                    score_estimate_json TEXT,
+                    cost_so_far REAL NOT NULL DEFAULT 0,
+                    concept_count INTEGER,
+                    elapsed_seconds REAL NOT NULL DEFAULT 0,
+                    session_pickle BLOB,
+                    previous_status TEXT,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    FOREIGN KEY (project_id) REFERENCES projects(id),
+                    FOREIGN KEY (dataset_id) REFERENCES datasets(id)
+                );
+
+                CREATE TABLE IF NOT EXISTS jobs (
+                    id TEXT PRIMARY KEY,
+                    run_id TEXT NOT NULL,
+                    status TEXT NOT NULL CHECK (
+                        status IN (
+                            'Pending',
+                            'Running',
+                            'Completed',
+                            'Failed',
+                            'Cancelled'
+                        )
+                    ),
+                    cancel_requested INTEGER NOT NULL DEFAULT 0,
+                    step TEXT,
+                    done INTEGER NOT NULL DEFAULT 0,
+                    total INTEGER NOT NULL DEFAULT 0,
+                    error TEXT,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    FOREIGN KEY (run_id) REFERENCES runs(id)
+                );
+
+                -- One row only: id is always 1, so a second row is rejected
+                CREATE TABLE IF NOT EXISTS settings (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    provider TEXT NOT NULL,
+                    model TEXT NOT NULL,
+                    api_key TEXT NOT NULL DEFAULT ''
+                );
+
+                CREATE INDEX IF NOT EXISTS projects_last_opened_at_idx
+                    ON projects(last_opened_at DESC);
+
+                CREATE INDEX IF NOT EXISTS datasets_project_id_idx
+                    ON datasets(project_id);
+
+                CREATE INDEX IF NOT EXISTS runs_project_id_idx
+                    ON runs(project_id);
+
+                CREATE INDEX IF NOT EXISTS runs_dataset_id_idx
+                    ON runs(dataset_id);
+
+                CREATE INDEX IF NOT EXISTS jobs_run_id_idx
+                    ON jobs(run_id);
+
+                PRAGMA user_version = 1;
+                """
+            )
+            connection.commit()
+            version = 1
+
         if version == 1:
-            return
-        # Migration 1 is the original idempotent schema. It safely adopts legacy
-        # databases by creating any missing objects without altering existing rows.
-        connection.executescript(
-            """
-            CREATE TABLE IF NOT EXISTS projects (
-                id TEXT PRIMARY KEY,
-                name TEXT NOT NULL,
-                description TEXT NOT NULL DEFAULT '',
-                created_at TEXT NOT NULL,
-                last_opened_at TEXT NOT NULL
-            );
-
-            CREATE TABLE IF NOT EXISTS datasets (
-                id TEXT PRIMARY KEY,
-                project_id TEXT NOT NULL,
-                name TEXT NOT NULL,
-                format TEXT NOT NULL CHECK (format IN ('CSV', 'JSON')),
-                file_blob BLOB NOT NULL,
-                columns_json TEXT NOT NULL DEFAULT '[]',
-                text_columns_json TEXT NOT NULL DEFAULT '[]',
-                row_count INTEGER NOT NULL DEFAULT 0,
-                sample_rows_json TEXT NOT NULL DEFAULT '[]',
-                id_column TEXT,
-                created_at TEXT NOT NULL,
-                FOREIGN KEY (project_id) REFERENCES projects(id)
-            );
-
-            CREATE TABLE IF NOT EXISTS runs (
-                id TEXT PRIMARY KEY,
-                project_id TEXT NOT NULL,
-                dataset_id TEXT NOT NULL,
-                name TEXT NOT NULL,
-                config_json TEXT NOT NULL DEFAULT '{}',
-                status TEXT NOT NULL CHECK (
-                    status IN (
-                        'Draft',
-                        'Pending',
-                        'Running',
-                        'Completed',
-                        'Failed',
-                        'Cancelled'
-                    )
-                ),
-                params_json TEXT NOT NULL DEFAULT '{}',
-                generation_estimate_json TEXT,
-                score_estimate_json TEXT,
-                cost_so_far REAL NOT NULL DEFAULT 0,
-                concept_count INTEGER,
-                elapsed_seconds REAL NOT NULL DEFAULT 0,
-                session_pickle BLOB,
-                previous_status TEXT,
-                created_at TEXT NOT NULL,
-                updated_at TEXT NOT NULL,
-                FOREIGN KEY (project_id) REFERENCES projects(id),
-                FOREIGN KEY (dataset_id) REFERENCES datasets(id)
-            );
-
-            CREATE TABLE IF NOT EXISTS jobs (
-                id TEXT PRIMARY KEY,
-                run_id TEXT NOT NULL,
-                status TEXT NOT NULL CHECK (
-                    status IN (
-                        'Pending',
-                        'Running',
-                        'Completed',
-                        'Failed',
-                        'Cancelled'
-                    )
-                ),
-                cancel_requested INTEGER NOT NULL DEFAULT 0,
-                step TEXT,
-                done INTEGER NOT NULL DEFAULT 0,
-                total INTEGER NOT NULL DEFAULT 0,
-                error TEXT,
-                created_at TEXT NOT NULL,
-                updated_at TEXT NOT NULL,
-                FOREIGN KEY (run_id) REFERENCES runs(id)
-            );
-
-            -- One row only: id is always 1, so a second row is rejected
-            CREATE TABLE IF NOT EXISTS settings (
-                id INTEGER PRIMARY KEY CHECK (id = 1),
-                provider TEXT NOT NULL,
-                model TEXT NOT NULL,
-                api_key TEXT NOT NULL DEFAULT ''
-            );
-
-            CREATE INDEX IF NOT EXISTS projects_last_opened_at_idx
-                ON projects(last_opened_at DESC);
-
-            CREATE INDEX IF NOT EXISTS datasets_project_id_idx
-                ON datasets(project_id);
-
-            CREATE INDEX IF NOT EXISTS runs_project_id_idx
-                ON runs(project_id);
-
-            CREATE INDEX IF NOT EXISTS runs_dataset_id_idx
-                ON runs(dataset_id);
-
-            CREATE INDEX IF NOT EXISTS jobs_run_id_idx
-                ON jobs(run_id);
-
-            PRAGMA user_version = 1;
-            """
-        )
-        connection.commit()
+            # Migration 2 adds authentication records only. Existing analysis data and
+            # the global settings row remain untouched and unowned until W3.
+            connection.executescript(
+                """
+                BEGIN IMMEDIATE;
+                CREATE TABLE IF NOT EXISTS users (
+                    id TEXT PRIMARY KEY,
+                    identity_provider TEXT NOT NULL CHECK (identity_provider IN ('google', 'development')),
+                    provider_sub TEXT NOT NULL,
+                    email TEXT,
+                    email_verified INTEGER NOT NULL DEFAULT 0 CHECK (email_verified IN (0, 1)),
+                    name TEXT,
+                    picture_url TEXT,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    UNIQUE (identity_provider, provider_sub)
+                );
+                CREATE TABLE IF NOT EXISTS sessions (
+                    token_hash TEXT PRIMARY KEY,
+                    user_id TEXT NOT NULL,
+                    csrf_token_hash TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    expires_at TEXT NOT NULL,
+                    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+                );
+                CREATE INDEX IF NOT EXISTS sessions_user_id_idx ON sessions(user_id);
+                CREATE INDEX IF NOT EXISTS sessions_expires_at_idx ON sessions(expires_at);
+                CREATE TABLE IF NOT EXISTS oauth_transactions (
+                    state_hash TEXT PRIMARY KEY,
+                    return_to TEXT NOT NULL,
+                    flow_type TEXT NOT NULL CHECK (flow_type IN ('google', 'development')),
+                    expires_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS oauth_transactions_expires_at_idx
+                    ON oauth_transactions(expires_at);
+                PRAGMA user_version = 2;
+                COMMIT;
+                """
+            )
+            version = 2
+        if version != 2:
+            raise RuntimeError(f"Database migration stopped at unsupported schema version {version}.")
     finally:
         connection.close()
 

@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 import text_lloom.concept_induction as ci
 from app.db import create_dataset, create_project, create_run, transaction
-from app.main import create_app
+from authenticated_app import create_resource_test_app as create_app
 from text_lloom.concept_induction import FAILED_SCORE
 
 TIMESTAMP = "2026-11-26T12:00:00Z"
