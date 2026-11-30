@@ -20,13 +20,15 @@ the documentation change. Current implementation references are linked below.
   verified by the tiny chat-only probe. Compatible endpoint support does not guarantee output
   formatting, quality or every provider's parameter compatibility.
 - Provider SDK retries and LLooM retries can multiply latency. Failed/malformed chat calls
-  may become missing intermediate results or unscored documents, not necessarily a Failed
-  run. Cancellation is cooperative; in-flight requests may continue and completion can win.
+  may become missing intermediate results or unscored documents. A run fails only when it
+  generates no concepts or more than half of its scores failed (F6); below that it completes,
+  and the results page reports how many scores are unavailable. Cancellation is cooperative; in-flight requests may continue and completion can win.
   Cancellation-request state is not exposed persistently. Retry restarts the whole algorithm.
 - Execution/retry uses effective settings at that time, which may differ from estimation or
   previous attempts. Estimates do not explicitly account for synthesis rounds/automatic review.
-  Failed/cancelled spending is not recorded; a successful retry reports its own cost, not a
-  cumulative total. No independent frontend live-spending calculation exists.
+  Recorded spend adds up every attempt, including failed and cancelled ones. It misses calls
+  still in flight when an attempt failed or was cancelled, and any attempt cut off by a server
+  restart. No independent frontend live-spending calculation exists.
 - Execution provider metadata distinguishes official OpenAI from `other`; it does not identify
   which compatible provider or embedding model was used. Pending retries can show the prior
   attempt's last recorded chat model. Defaults/registry are unchanged; provider model lifecycle

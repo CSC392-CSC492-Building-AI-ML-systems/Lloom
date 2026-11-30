@@ -94,7 +94,8 @@ Run configuration: `datasetId`, `textColumn`, `documentIdColumn` (blank means au
 `targetConcepts` (positive integer/string), `seedPhrase`, `synthesisRounds` (1/2/3),
 `automaticReview` (boolean); creation also accepts optional `name`.
 `GET /runs/{id}` returns IDs/name/date/status/configuration, nullable `estimatedCost`,
-`actualCost`, `{provider,model}` execution metadata, and nullable `latestJob`.
+`actualCost` (spend of every attempt, set once the run is Completed, Failed or Cancelled),
+`{provider,model}` execution metadata, and nullable `latestJob`.
 Job shape: `{id,status,step,done,total,error}`. Project summaries do not supply authoritative costs.
 
 Errors preserve meaningful statuses: 400 model configuration, 404 missing/ownership mismatch,

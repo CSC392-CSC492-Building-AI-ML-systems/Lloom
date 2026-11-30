@@ -117,6 +117,6 @@ cover categories, client ownership and custom logging limitations.
 
 Credentials are stored in plaintext SQLite for this prototype. W2 adds authentication but not
 per-user isolation or public-service abuse protection. Historical
-records/log archives are not scrubbed. Cancellation is cooperative; failed attempts may incur
-unrecorded charges. Read [known limitations](../internal_docs/known-limitations.md), including
+records/log archives are not scrubbed. Cancellation is cooperative; calls in flight when an
+attempt fails or is cancelled may incur unrecorded charges. Read [known limitations](../internal_docs/known-limitations.md), including
 incomplete scoring and result/export edge cases, before demonstrating the application.
