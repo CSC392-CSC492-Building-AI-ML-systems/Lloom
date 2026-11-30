@@ -84,12 +84,14 @@ Effort: S (small), M (medium), L (large). Branch suggestions are illustrative; i
 
 ### Phase 4 — W4 Project Settings (separate PR)
 
-- **API:** owner-scoped `GET/PATCH/DELETE /projects/{id}`. Delete rejects while jobs are active; after terminal jobs, delete project and owned dependent datasets/runs/results/jobs transactionally.
-- **UI:** design settings directly in existing design system; edit name/description, show created/updated and dataset/run summary, explicit destructive confirmation, loading/validation/error/success states.
-- **Tests:** ownership, validation, cascade, active-job conflict, confirmation and error states.
-- **Files:** projects router/API client, new project settings route/components, workspace link.
-- **Dependencies/acceptance:** Phase 3; project deletion cannot orphan records or interrupt live worker unsafely.
-- **PR/effort:** `project-settings`; M.
+- **Status:** Implemented on `feature/project-settings`; all 11 manual acceptance checks passed; merge is pending.
+- **API:** Authenticated, CSRF-protected `PATCH /projects/{id}` validates and normalizes name/description, and `DELETE /projects/{id}` removes jobs, runs, datasets, and project rows transactionally. Missing or foreign projects return 404; Pending/Running work returns 409.
+- **Concurrency and ownership:** Project ownership is checked under `BEGIN IMMEDIATE`. Deletion serializes with run start; deletion-first prevents work submission, while start-first leaves active work protected. Draft creation/update revalidate ownership and dataset associations after estimation and before writing.
+- **UI:** Dedicated settings page edits name/description, shows creation/last-opened dates and dataset/run counts, preserves unsaved edits after failed saves, requires the persisted project name for deletion, and returns to the dashboard after deletion. Fixture projects remain read-only.
+- **Verification:** 387 backend/LLooM regression tests passed; final focused project-settings/authentication tests passed (34); 44 frontend tests and frontend lint/typecheck/format checks passed; production frontend and Docker images built. Docker smoke verified authenticated BFF update/delete and persistence across API container recreation. Its multipart upload harness was incomplete; project creation through upload was verified in all 11 manual acceptance checks.
+- **Deletion limitation:** Deletion removes records from the live database but does not guarantee erasure from historical backups or freed SQLite pages.
+- **Dependencies/conflicts:** W3 ownership helpers are reused. F6 PR #66 remains open; W4's `runs.py` changes are limited to draft persistence checks after estimation, separate from F6's `work()` changes. Recheck and resolve any textual overlap during integration.
+- **PR/effort:** `feature/project-settings`; merge pending.
 
 ### Phase 5 — W5 Dataset management (separate PR)
 

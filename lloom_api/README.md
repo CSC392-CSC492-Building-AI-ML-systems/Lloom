@@ -121,6 +121,18 @@ OpenAI settings without persisting. The probe uses at most five chat output toke
 seconds, no retries and no embedding request. It is not a full pipeline/embedding health check.
 Provider failures return `ok:false` with safe text; missing configuration is 400.
 
+Project metadata is managed by authenticated, CSRF-protected endpoints:
+
+- `PATCH /projects/{project_id}` accepts `{ "name": "…", "description": "…" }`, trims both
+  values, rejects a blank name with 422, and returns the updated project summary. It does not
+  alter analysis records.
+- `DELETE /projects/{project_id}` returns 204 after deleting the project's jobs, runs,
+  datasets, and project row in one `BEGIN IMMEDIATE` transaction. It returns 404 for missing or
+  inaccessible projects and 409 while any associated run or job is Pending or Running.
+- Deletion leaves users, sessions, and model settings intact. Dataset file bytes and serialized
+  result sessions are held in SQLite rows. This removes them from the live database logically;
+  it does not securely overwrite freed SQLite pages or erase existing database backups.
+
 ## Testing, security and limitations
 
 [Offline testing](../internal_docs/testing.md) is the canonical guide for isolated databases,
@@ -132,8 +144,9 @@ Errors are sanitized before persistence and again during serialization, includin
 errors. Successful result content is preserved. [Security details](../internal_docs/web-architecture.md#security-boundary)
 cover categories, client ownership and custom logging limitations.
 
-Credentials are stored in plaintext SQLite for this prototype. W2 adds authentication but not
-per-user isolation or public-service abuse protection. Historical
-records/log archives are not scrubbed. Cancellation is cooperative; failed attempts may incur
-unrecorded charges. Read [known limitations](../internal_docs/known-limitations.md), including
-incomplete scoring and result/export edge cases, before demonstrating the application.
+Model credentials are encrypted at rest with the configured encryption key. Authentication and
+project ownership are implemented, but public-service abuse protections remain incomplete.
+Historical database backups, WAL files, freed SQLite pages, and log archives are not scrubbed.
+Cancellation is cooperative; failed attempts may incur unrecorded charges. Read [known
+limitations](../internal_docs/known-limitations.md), including incomplete scoring and
+result/export edge cases, before demonstrating the application.

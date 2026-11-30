@@ -213,6 +213,15 @@ def create_draft_run(project_id: str, body: RunRequest, request: Request, user: 
             raise HTTPException(422, errors)
 
         draft = asyncio.run(request_draft(body, dataset, request, user))
+        # Provider-backed estimation can take time. Revalidate after it completes
+        # while holding SQLite's write lock, so a project deleted in the meantime
+        # cannot produce an orphan run or an unhandled foreign-key error.
+        connection.execute("BEGIN IMMEDIATE")
+        if get_owned_project(connection, project_id, user["id"]) is None:
+            raise HTTPException(404, "Project not found.")
+        dataset = project_dataset(connection, project_id, body.datasetId)
+        if dataset is None:
+            raise HTTPException(404, "Dataset not found.")
         n = len(list_runs_for_project(connection, project_id)) + 1
         run_id = uuid4().hex
         time = now()
@@ -254,6 +263,17 @@ def update_draft_run(run_id: str, body: RunRequest, request: Request, user: dict
             raise HTTPException(422, errors)
 
         draft = asyncio.run(request_draft(body, dataset, request, user))
+        # As above, estimation may outlive a concurrent project deletion. Lock,
+        # recheck ownership/status, and only then persist the new draft values.
+        connection.execute("BEGIN IMMEDIATE")
+        run = get_owned_run(connection, run_id, user["id"])
+        if run is None:
+            raise HTTPException(404, "Run not found.")
+        if run["status"] != "Draft":
+            raise HTTPException(409, "Only a Draft run can be edited.")
+        dataset = project_dataset(connection, run["project_id"], body.datasetId)
+        if dataset is None:
+            raise HTTPException(404, "Dataset not found.")
         update_run_draft(
             connection,
             run_id=run_id,

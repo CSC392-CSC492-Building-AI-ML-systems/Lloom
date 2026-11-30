@@ -292,10 +292,12 @@ def initialize_database(path: str) -> None:
 # The commit happens when the block ends, so a route that returns after the block
 # has already saved its changes before the client gets the response.
 @contextmanager
-def transaction(path: str) -> Generator[sqlite3.Connection, None, None]:
+def transaction(path: str, *, immediate: bool = False) -> Generator[sqlite3.Connection, None, None]:
     connection = open_connection(path)
 
     try:
+        if immediate:
+            connection.execute("BEGIN IMMEDIATE")
         yield connection
         connection.commit()
     except Exception:
@@ -347,6 +349,45 @@ def list_projects_for_user(connection: sqlite3.Connection, user_id: str) -> list
 
 def get_owned_project(connection: sqlite3.Connection, project_id: str, user_id: str) -> sqlite3.Row | None:
     return connection.execute("SELECT * FROM projects WHERE id=? AND owner_user_id=?", (project_id, user_id)).fetchone()
+
+
+def update_project_metadata(
+    connection: sqlite3.Connection,
+    *,
+    project_id: str,
+    name: str,
+    description: str,
+) -> None:
+    connection.execute(
+        "UPDATE projects SET name=?, description=? WHERE id=?",
+        (name, description, project_id),
+    )
+
+
+def project_has_active_work(connection: sqlite3.Connection, project_id: str) -> bool:
+    return connection.execute(
+        """SELECT 1 FROM runs r
+        LEFT JOIN jobs j ON j.run_id=r.id
+        WHERE r.project_id=? AND (r.status IN ('Pending','Running') OR j.status IN ('Pending','Running'))
+        LIMIT 1""",
+        (project_id,),
+    ).fetchone() is not None
+
+
+def delete_project_records(connection: sqlite3.Connection, project_id: str) -> None:
+    """Delete application-owned project rows in foreign-key order.
+
+    Dataset bytes and saved analysis sessions are stored in datasets/runs, while
+    jobs are related to runs. User accounts, sessions, and model settings are not
+    part of this operation.
+    """
+    connection.execute(
+        "DELETE FROM jobs WHERE run_id IN (SELECT id FROM runs WHERE project_id=?)",
+        (project_id,),
+    )
+    connection.execute("DELETE FROM runs WHERE project_id=?", (project_id,))
+    connection.execute("DELETE FROM datasets WHERE project_id=?", (project_id,))
+    connection.execute("DELETE FROM projects WHERE id=?", (project_id,))
 
 def get_owned_run(connection: sqlite3.Connection, run_id: str, user_id: str) -> sqlite3.Row | None:
     return connection.execute("""SELECT r.* FROM runs r JOIN projects p ON p.id=r.project_id
