@@ -10,7 +10,6 @@ from tqdm.asyncio import tqdm_asyncio
 import numpy as np
 import math
 import json
-import uuid
 import sys
 import textwrap
 from itertools import chain
@@ -683,8 +682,9 @@ async def review_merge(concepts, concept_df, concept_col_prefix, model, sess):
         # Create new merged concept in dict
         new_concept_name = merge_result["merged_theme_name"]
         new_concept_prompt = merge_result["merged_theme_prompt"]
-        new_concept_id = str(uuid.uuid4())
-        concepts[new_concept_id] = Concept(name=new_concept_name, prompt=new_concept_prompt, example_ids=merged_example_ids, active=False)
+        # Create new merged concept, stored under its own ID like synthesize() does
+        new_concept = Concept(name=new_concept_name, prompt=new_concept_prompt, example_ids=merged_example_ids, active=False)
+        concepts[new_concept.id] = new_concept
 
         # Replace prior df row with new merged concept
         if concept_df is not None:
