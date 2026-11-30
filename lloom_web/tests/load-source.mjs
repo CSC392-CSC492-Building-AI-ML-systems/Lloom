@@ -10,6 +10,7 @@ const root = fileURLToPath(new URL("../src", import.meta.url));
 const nativeRequire = createRequire(import.meta.url);
 export function sourceLoader() {
     const cache = new Map();
+    const revalidatedPaths = [];
     function load(filename) {
         const resolved = path.resolve(root, filename);
         if (cache.has(resolved)) return cache.get(resolved).exports;
@@ -25,6 +26,8 @@ export function sourceLoader() {
         function require(specifier) {
             if (specifier === "server-only") return {};
             if (specifier === "next/server") return { NextResponse: { json: Response.json } };
+            if (specifier === "next/cache")
+                return { revalidatePath: (...args) => revalidatedPaths.push(args) };
             if (specifier.startsWith(".") || specifier.startsWith("@/")) {
                 let target = specifier.startsWith("@/")
                     ? path.join(root, specifier.slice(2))
@@ -57,5 +60,6 @@ export function sourceLoader() {
         )(require, loadedModule, loadedModule.exports);
         return loadedModule.exports;
     }
+    load.revalidatedPaths = revalidatedPaths;
     return load;
 }
