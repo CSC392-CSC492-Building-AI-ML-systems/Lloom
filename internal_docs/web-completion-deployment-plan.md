@@ -1,0 +1,154 @@
+# LLooM Web: Application Completion and Deployment Plan
+
+Revised after approval of the W1–W10 scope and baseline inspection on the local branch `docs/consolidate-developer-guides` at `56e35d755c0796013877174ded5ffc768a9c4c2d` (Nov 29, 2026). The local tree was clean. The branch tracks `origin/docs/consolidate-developer-guides`; `develop` is `2c7a4b4`. Inspection used a command-scoped Git safe-directory setting; global Git ownership protections were not changed.
+
+This is a plan only. It does not authorize implementation, deployment, paid calls, database changes, or commits.
+
+## 1. Verified baseline
+
+### 1.1 Application architecture
+
+- Next.js routes cover project creation/workspaces, run draft/review/edit/progress/results, and model settings (`lloom_web/src/app`). Server-side API handlers and clients live under `src/app/api` and `src/lib/api`.
+- FastAPI assembles project, settings, run, result, job, and health endpoints in `lloom_api/app/main.py`. Next currently proxies selected operations; production should retain that public boundary.
+- SQLite schema is created with `CREATE TABLE IF NOT EXISTS` in `lloom_api/app/db.py`; it has projects, datasets, runs, jobs, and a single global model-settings row. There is no versioned migration framework in the inspected code.
+- Dataset bytes are stored in SQLite `datasets.file_blob` (CSV/JSON source bytes). Run sessions are serialized into `runs.session_pickle` using Python pickle (`db.py`, `jobs.py`, `runs.py`). Therefore the initial persistent application data is principally the SQLite database file; do not introduce an upload volume without a specific storage change. Backups must include the DB and must be protected as sensitive data. Pickle must only be loaded from a trusted, access-controlled DB.
+- Jobs run in-process via `JobManager`; startup fails jobs interrupted by server shutdown. Compose should start one API process initially and bound concurrency. Do not add a broker until measurements require it.
+- Model settings currently support OpenAI through the UI/backend; local Ollama/developer provider support exists and is documented in `lloom_api/LOCAL_MODELS.md`. Hosted user runs must never fall back to operator credentials or local developer configuration.
+- `internal_docs/web-architecture.md` documents existing API shapes, fixture resolution, results and exports. `internal_docs/testing.md` documents offline testing.
+- Fixture examples are explicit: project IDs `1`, `2`, `3`, `fixture-project`, fixture project workspace and simulated runs/results. The architecture document says backend failures do not fall back to fixtures. Preserve that boundary; production must disable fixture routes or restrict them to non-sensitive read-only demo behavior behind explicit configuration.
+- Visible incomplete or cut-scope areas include inert Help/profile links, `Advanced settings are not implemented yet` in model settings, Outlier Details and Run Settings placeholder actions in results, Project Settings/Add Dataset entry points, and project import UI in `ProjectActions`. Inspect each before removing or wiring it. Do not remove analysis CSV/JSON exports or automatic concept review/selection.
+
+### 1.2 F1–F6 integration status
+
+The branch contains no proposed F1–F6 fixes from the supplied D1 plan. Inspected evidence includes: `review_merge` still appears at the existing implementation; `workbench.py` still calculates `floor(target_n_concepts / est_n_clusters)` and shrinks later rounds with `floor(... * 0.75)`; `runs.py` still calls `score(score_all=True)`; `runs.py` has `validate_configuration` but no `validate_rows`; F6 constants/messages are absent. The F3 results serialization path and F2 unique-name helper also have no corresponding additions. This verifies absence in this checkout, not PR status elsewhere. Check `develop`/open PRs before touching overlapping files.
+
+Relevant conflict hotspots: `lloom_api/app/runs.py` for F4–F6 and run management; `lloom_api/app/db.py` for ownership, migrations, account deletion and settings; `text_lloom/src/text_lloom/workbench.py` for F5; `concept_induction.py` for F1/F2. Coordinate with defect owners and land F1–F6 before final acceptance.
+
+## 2. Architectural decisions
+
+- **Hosting/deployment:** one conventional VPS, Docker Compose, Caddy TLS, Next.js public, FastAPI private on the Compose network. Keep local non-Docker development.
+- **Database:** SQLite with versioned migrations. Production starts with an empty database; no development data is migrated to production. Local upgrades must preserve existing data and never silently reset it or assign ownership. Provide backup/restore and migration rollback guidance.
+- **Authentication:** Google OAuth/OIDC managed by FastAPI, with server-side sessions. Prefer one authentication authority: Next.js forwards the browser’s session cookie to FastAPI for validation on each backend request. FastAPI remains responsible for identity and authorization. Do not add a second signed identity assertion unless deployment/testing demonstrates a concrete reason (for example, a required service boundary where cookies cannot safely be forwarded). If needed, use a narrowly scoped, short-lived assertion and document why.
+- **CSRF:** use secure, HTTP-only, SameSite cookies; validate OAuth state and OIDC nonce; protect cookie-authenticated mutations with CSRF tokens and Origin checks. SameSite is defense in depth, not the only CSRF control. Keep API calls same-origin through Next handlers.
+- **Identity:** key local accounts by Google `sub`, not email. First successful login provisions a local user.
+- **Credentials:** per-user OpenAI settings. Encrypt credentials at rest using a host-held key, redact in responses/logs, provide explicit clear. Hosted mode permits only configured user credentials. Developer environment credentials and Ollama remain available in explicit local/development mode only.
+- **Data ownership:** authorize every project/dataset/run/job/result/export/settings access in FastAPI. Never accept user identity from browser request fields.
+- **Development auth:** offline tests inject a fake session/user dependency. An optional local bypass must require an explicit development-only flag and fail closed when production mode is set; startup should reject contradictory production and bypass configuration. No real Google calls in ordinary tests.
+- **Jobs:** in-process execution with explicit global and per-user concurrency limits; restart marks interrupted runs failed and offers retry.
+
+## 3. Phases and PR boundaries
+
+Effort: S (small), M (medium), L (large). Branch suggestions are illustrative; implementation begins only after plan approval.
+
+### Phase 0 — Baseline and coordination
+
+- **Objective:** verify active `develop`, pending F1–F6 PRs, worktree and API contracts immediately before coding.
+- **Changes:** none required. Confirm migration tooling and session-cookie forwarding behavior in deployed Next/FastAPI topology.
+- **Tests/acceptance:** record clean baseline; run existing offline suite; agree on sequencing and endpoint compatibility.
+- **Dependencies/security:** precedes all implementation. No auth bypass in production.
+- **PR/effort:** no app PR; S.
+
+### Phase 1 — W1 deployment skeleton and migration foundation
+
+- **Approach:** add Dockerfiles, Compose, Caddy, health checks, internal-only FastAPI networking, persistent SQLite path, production environment template, and local development instructions. Add ordered/versioned migrations with schema version tracking. Production initializes empty; local migration preserves data and fails visibly on unsupported schema.
+- **Storage:** confirmed dataset source bytes and serialized sessions currently live in SQLite. Keep one persistent DB volume. Verify actual DB path, WAL/journal behavior, upload buffering/temp files, and pickle/session size before finalizing backup/snapshot procedure. Test a consistent DB backup and restore; include encryption key backup separately.
+- **Jobs:** one API worker; set bounded job concurrency and restart recovery expectations.
+- **Files:** new root/API/web Dockerfiles, `compose.yaml`, Caddy config, `.dockerignore`, migration module and deployment docs; `lloom_api/app/db.py`, settings.
+- **Tests/acceptance:** Compose build/start, private API port, health checks, persistent DB after recreation, migration on populated local test DB without data loss, backup/restore drill, non-Docker developer workflow.
+- **Security:** secrets only at runtime; no public FastAPI port; pinned/reviewed images.
+- **Dependencies/conflicts:** migration mechanism precedes W3 schema work; avoid overlapping `db.py` changes.
+- **PR:** `deploy-compose-migrations`; M.
+
+### Phase 2 — W2 Google authentication and session foundation
+
+- **Backend/API:** FastAPI OAuth authorization-code flow using Authlib (appropriate for current FastAPI boundary); `GET /auth/google/start`, callback, `GET /auth/me`, `POST /auth/logout`. Validate state, nonce, issuer, audience and signature; create user by Google `sub`; server-side opaque session with expiry, rotation, revocation.
+- **Frontend:** coherent sign-in screen and server-side protected route handling. Next API handlers forward the session cookie to FastAPI and preserve safe status/body contracts; no identity authority in Next.
+- **Security:** secure/HTTP-only/SameSite cookies, CSRF token and Origin validation for mutations, safe return URLs, no tokens in browser storage/logs.
+- **Testing:** mock OIDC discovery/token/userinfo; test replay, state/nonce failures, expiry, revocation/logout, cookie attributes, anonymous rejection. Test dependency override supports offline suite. Any dev bypass requires explicit flag plus production fail-closed assertion.
+- **Files:** `lloom_api/app/main.py` or new auth router, migrations, web middleware/layout and sign-in route, API proxy/client.
+- **Acceptance:** Google first login provisions account; subsequent login identifies same subject; logout invalidates session; private routes reject anonymous requests; no live Google required for CI.
+- **Dependencies/PR:** after Phase 1; `auth-google-sessions`; M.
+
+### Phase 3 — W3 ownership, credential isolation and account deletion foundation
+
+- **Database:** add user ownership to projects, datasets, runs and jobs; user-keyed model settings; foreign keys/indexes. Since production starts clean, no production legacy-data migration is needed. Local upgrade must not silently assign local projects: preserve them as unowned/local-only until an explicit operator migration/adoption procedure is run, or keep local schema mode separate. Never reset local DB.
+- **Authorization:** all route queries scope through authenticated user. Results, exports, job status/cancel and datasets resolve through owned resources. Reject guessed IDs uniformly. Next forwards session cookie; FastAPI validates it and derives owner.
+- **Credential security:** encrypt user API keys with maintained authenticated encryption and host-held key; expose only `hasKey`; clear operation deletes ciphertext. Separate local Ollama/environment settings from hosted policy. Hosted users cannot reach operator API credentials.
+- **Account deletion:** endpoint revokes all sessions and safely removes owned projects/datasets/runs/jobs/settings. If a job is active, reject with conflict or request cancellation and wait for terminal state before cleanup. Use transactionally consistent cascade; define audit/log treatment without retaining secrets or content.
+- **Tests:** two-user isolation matrix for every route, forged identity fields, jobs/results/exports, settings secrecy, account deletion/session revocation, active-job deletion behavior, migration preservation.
+- **Files:** `db.py`, migration modules, every API router, settings and auth, test fixtures.
+- **Dependencies/conflicts:** after W2, before management endpoints; coordinate F4–F6 `runs.py` edits.
+- **Acceptance/PR:** no cross-account access; no credential fallback/leak; deleted account cannot reuse sessions and owned data is removed safely. `auth-resource-ownership`; L.
+
+### Phase 4 — W4 Project Settings (separate PR)
+
+- **API:** owner-scoped `GET/PATCH/DELETE /projects/{id}`. Delete rejects while jobs are active; after terminal jobs, delete project and owned dependent datasets/runs/results/jobs transactionally.
+- **UI:** design settings directly in existing design system; edit name/description, show created/updated and dataset/run summary, explicit destructive confirmation, loading/validation/error/success states.
+- **Tests:** ownership, validation, cascade, active-job conflict, confirmation and error states.
+- **Files:** projects router/API client, new project settings route/components, workspace link.
+- **Dependencies/acceptance:** Phase 3; project deletion cannot orphan records or interrupt live worker unsafely.
+- **PR/effort:** `project-settings`; M.
+
+### Phase 5 — W5 Dataset management (separate PR)
+
+- **API:** owner-scoped `POST /projects/{id}/datasets` reuses existing upload parsing/validation; `DELETE /projects/{id}/datasets/{datasetId}` returns conflict if referenced by any run.
+- **UI:** enable Add Dataset on overview using existing dialog and validation; refresh project and run dataset choices after success; dataset removal in Settings/overview with reference explanation.
+- **Tests:** file parsing parity, validation, limits, refresh, ownership, referenced-dataset conflict.
+- **Files:** `app/projects.py`, upload/dialog components, project API client/state.
+- **Dependencies/acceptance:** Phase 3; no duplicate parser; referenced datasets cannot be removed.
+- **PR/effort:** `dataset-management`; M.
+
+### Phase 6 — W6 Run Settings and management (separate PR)
+
+- **Contract:** preserve existing `PATCH /runs/{id}` draft configuration contract unchanged. Add separate `PATCH /runs/{id}/metadata` (or equivalent) accepting `{name}` for rename. Completed and non-draft configuration stays immutable. `GET /runs/{id}` shows saved configuration and execution metadata. `DELETE /runs/{id}` only for terminal states; active jobs return conflict. Optional duplicate-to-draft endpoint only if inexpensive and safe.
+- **UI:** configuration/execution summary, rename, delete confirmation, active-state guard and clear lifecycle errors.
+- **Tests:** draft PATCH compatibility; completed config immutability; rename only changes metadata; active deletion conflict; ownership.
+- **Files:** `runs.py`, DB helper/migration if needed, run API route/client, Run Settings page/dialog.
+- **Dependencies/conflict:** Phase 3; coordinate with F5/F6 before editing `runs.py`.
+- **PR/effort:** `run-settings-management`; M.
+
+### Phase 7 — W7 Account Settings (separate PR)
+
+- **UI:** real authenticated Google profile, logout, user-specific model/provider state, explicit key removal, account deletion with clear consequences and confirmation.
+- **Backend:** account/session endpoints from Phase 3 surfaced through UI; model settings already owner-scoped. Never return the key. Account deletion revokes sessions and safely cleans owned data.
+- **Tests:** fake account profile, logout, key set/clear/status, deletion and session invalidation without Google network.
+- **Dependencies/acceptance:** Phases 2–3; account removal is functional and cannot strand active jobs.
+- **PR/effort:** `account-settings`; M.
+
+### Phase 8 — W8 Navigation and scope cleanup
+
+- **Audit/action:** implement project search over owned projects and Open Project navigation; wire Help/Documentation/About to real content or remove links; implement Outlier Details if available result payload suffices, otherwise remove misleading control. Remove manual concept create/edit/select/rescore UI, Advanced Model Settings placeholder, archive import/export and unsupported custom grouping/bin controls. Preserve automatic pipeline review/selection and result CSV/JSON.
+- **Fixtures:** retain explicit fixture demos for development/testing; production must not authenticate through fixture identities or expose fabricated content as real user data. Prefer build/runtime gate plus backend auth on all real data routes.
+- **Tests/acceptance:** every control navigates or operates truthfully; fixture routes unavailable or clearly segregated in production; auth applies on direct URLs.
+- **Dependencies/PR:** auth routing settled; `ui-navigation-scope-cleanup`; S–M.
+
+### Phase 9 — W9 safeguards and hardening
+
+- **Controls:** upload byte/row/text caps; run parameter and document limits; per-user active-run and global concurrency caps; rate limits for auth, upload, draft, start and model test; provider allowlist; execution timeouts; safe logging/errors using existing sanitization; secure cookies and CSRF; spend estimates and explicit run confirmation; dependency/image checks; host firewall, updates and key rotation.
+- **Restart behavior:** verify interrupted jobs fail safely, retry is explicit, and no automatic paid rerun occurs. Preserve safe persisted errors.
+- **Tests:** boundary, rate, concurrency, secret redaction, restart/retry, production config rejection of dev bypass.
+- **Dependencies:** implement critical limits with relevant endpoint PRs; final audit before launch.
+- **Acceptance/PR:** documented limits are enforced server-side; `production-safeguards`; M.
+
+### Phase 10 — W10 acceptance and deployment
+
+- **Steps:** production clean DB initialization/migrations; DNS, Caddy HTTPS, Google production OAuth callback; persistence and backup restore; restart/recovery; two-account isolation; project/dataset/run lifecycle; complete authenticated analysis; CSV/JSON exports; resource/performance measurements; final docs and reproducible demonstration.
+- **Provider calls:** one bounded real-provider smoke test only after explicit spending approval and budget; no paid CI calls.
+- **Coordination:** run F1–F6 regression suite after fixes merge; verify notebook compatibility and research deliverables.
+- **Acceptance:** HTTPS, private FastAPI, persistent/restore-tested data, no cross-account access, no operator-key use, completed workflow, exports, restart safety and VPS capacity demonstrated.
+- **PR/effort:** `acceptance-vps-launch`; M.
+
+## 4. Priorities, risks and unresolved decisions
+
+1. Confirm `develop` and F1–F6 PR status; this inspected branch is documentation-only relative to `develop` and lacks those fixes.
+2. Implement W1 migration foundation and deployment boundary, then W2 auth, then W3 ownership before management APIs.
+3. Land W4/W5 and W6/W7 as separate PRs as requested; W8 can run in parallel after route/auth conventions stabilize.
+4. Enforce W9 essential limits throughout; complete W10 only after F1–F6 and research deliverables are ready.
+
+Resolve before implementation: cookie forwarding behavior and CSRF token propagation across Next handlers; local database treatment for pre-auth projects (preserve without assigning ownership); selected migration library/rollback policy; credential encryption/key rotation and recovery; exact data deletion and backup retention policy; measured VPS sizing and upload/run limits; whether Outlier Details is worth implementing.
+
+Major risks are SQLite write contention under concurrent jobs, in-process work lost on restart, unbounded LLM spend, accidental use of operator credentials, session-cookie/CSRF mistakes, and unsafe handling of pickle data. Keep initial deployment single-node/single-process with strict limits; add infrastructure only when measured need warrants it.
+
+## 5. Readiness to begin W1
+
+The repository baseline is sufficiently understood to start W1 planning/implementation after the plan is approved. The Git blocker is resolved without global configuration changes. Before coding, recheck the actual `develop` checkout and F1–F6 integration state, since this verified branch is `docs/consolidate-developer-guides`, not `develop`. W1 should first verify DB path, temporary upload handling, migration behavior on a copied local DB, and SQLite backup consistency; it must not mutate or reset existing development data.

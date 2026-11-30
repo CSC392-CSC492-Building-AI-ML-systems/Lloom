@@ -101,6 +101,16 @@ def create_app(get_models: Callable[[], dict] = get_models) -> FastAPI:
     def health():
         return {"status": "ok"}
 
+    @app.get("/ready")
+    def ready():
+        # Readiness includes a real SQLite open/query. Liveness stays independent.
+        try:
+            with transaction(app.state.db_path) as connection:
+                connection.execute("SELECT 1").fetchone()
+        except Exception:
+            raise HTTPException(status_code=503, detail="Database unavailable") from None
+        return {"status": "ready"}
+
     # Each route opens its own short transaction. It commits when the with block ends,
     # which is before the route returns, so the client never sees the old state.
     # An error raised inside the block (like the 404 below) rolls it back.

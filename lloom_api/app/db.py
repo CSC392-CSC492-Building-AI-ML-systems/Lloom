@@ -50,10 +50,17 @@ def open_connection(path:str) -> sqlite3.Connection:
 # the Schema has been oranizied as (projects → datasets → runs → jobs),
 # plus a single-row settings table that belongs to the whole app
 def initialize_database(path: str) -> None:
-    """Create the SQLite schema without changing existing data."""
+    """Apply ordered schema migrations without resetting existing data."""
     connection = open_connection(path)
 
     try:
+        version = connection.execute("PRAGMA user_version").fetchone()[0]
+        if version > 1:
+            raise RuntimeError(f"Database schema version {version} is newer than this application supports (1).")
+        if version == 1:
+            return
+        # Migration 1 is the original idempotent schema. It safely adopts legacy
+        # databases by creating any missing objects without altering existing rows.
         connection.executescript(
             """
             CREATE TABLE IF NOT EXISTS projects (
@@ -153,6 +160,8 @@ def initialize_database(path: str) -> None:
 
             CREATE INDEX IF NOT EXISTS jobs_run_id_idx
                 ON jobs(run_id);
+
+            PRAGMA user_version = 1;
             """
         )
         connection.commit()
