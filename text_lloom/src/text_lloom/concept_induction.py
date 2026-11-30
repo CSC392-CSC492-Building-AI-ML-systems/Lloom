@@ -10,7 +10,6 @@ from tqdm.asyncio import tqdm_asyncio
 import numpy as np
 import math
 import json
-import uuid
 import sys
 import textwrap
 from itertools import chain
@@ -626,6 +625,18 @@ def get_concept_by_name(concepts, concept_name):
             return c_id, c
     return None, None
 
+# The matrix and exports use concept names as column names, so no two concepts can share one.
+# Repeats get a number: "Delivery", "Delivery (2)", ...
+def unique_concept_names(concepts):
+    taken = set()
+    for c in concepts.values():
+        name, n = c.name, 1
+        while name in taken:
+            n += 1
+            name = f"{c.name} ({n})"
+        c.name = name
+        taken.add(name)
+
 # Model merges concepts that are similar or overlapping
 # Input: concept_df (columns: doc_id, text, concept_id, concept_name, concept_prompt)
 # Parameters: n_concepts
@@ -683,8 +694,9 @@ async def review_merge(concepts, concept_df, concept_col_prefix, model, sess):
         # Create new merged concept in dict
         new_concept_name = merge_result["merged_theme_name"]
         new_concept_prompt = merge_result["merged_theme_prompt"]
-        new_concept_id = str(uuid.uuid4())
-        concepts[new_concept_id] = Concept(name=new_concept_name, prompt=new_concept_prompt, example_ids=merged_example_ids, active=False)
+        # Create new merged concept, stored under its own ID like synthesize() does
+        new_concept = Concept(name=new_concept_name, prompt=new_concept_prompt, example_ids=merged_example_ids, active=False)
+        concepts[new_concept.id] = new_concept
 
         # Replace prior df row with new merged concept
         if concept_df is not None:

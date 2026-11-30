@@ -561,6 +561,7 @@ class lloom:
                     spinner.ok("✅")
                 if debug:
                     print(review_logs)
+            unique_concept_names(self.concepts)
             self.concept_history[i] = self.concepts
            
                 
