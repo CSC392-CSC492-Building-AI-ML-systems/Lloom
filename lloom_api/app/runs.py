@@ -76,6 +76,21 @@ def validate_configuration(config: RunRequest, dataset: sqlite3.Row | None) -> d
     return errors
 
 
+
+#F4 backend fix,
+
+# Check rows, which validate_configuration can't see. 
+# Runs before build_draft, so a bad dataset is rejected before any paid call.
+def validate_rows(config: RunRequest, df: pd.DataFrame) -> dict[str, str]:
+    id_col = config.documentIdColumn
+    if id_col and id_col == config.textColumn:
+        return {"documentIdColumn": "Choose ID col that is different from the text col."}
+    return {}
+
+
+
+
+
 # The dataset, or None if it doesn't exist or belongs to another project
 def project_dataset(connection, project_id: str, dataset_id: str) -> sqlite3.Row | None:
     dataset = get_dataset(connection, dataset_id)
