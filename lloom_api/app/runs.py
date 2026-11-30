@@ -263,7 +263,18 @@ def start_run(run_id: str, request: Request):
             debug=False,
             progress=progress,
         )
-        await session.score(score_all=True, debug=False, progress=progress)
+        # Generation makes about (clusters x per-cluster) concepts, often far more than the
+        # target. Keep the best `target` (LLooM's select_auto) and score only those, so the
+        # run matches the setting and the estimate, which assumes `target` concepts.
+        n_concepts = target_concepts(config["targetConcepts"])
+        if n_concepts is not None and len(session.concepts) > n_concepts:
+            # select_auto only turns concepts on, so start from none active
+            for concept in session.concepts.values():
+                concept.active = False
+            await session.select_auto(n_concepts)
+            await session.score(debug=False, progress=progress)
+        else:
+            await session.score(score_all=True, debug=False, progress=progress)
 
     try:
         job_id = request.app.state.job_manager.submit(run_id, work)

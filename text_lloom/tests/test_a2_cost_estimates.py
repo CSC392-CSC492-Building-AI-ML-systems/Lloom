@@ -93,3 +93,10 @@ def test_score_estimate_smaller_batches_cost_more_input(session):
     batched = session.estimate_score_cost(n_concepts=2, batch_size=5, df_to_score=session.in_df)
     single = session.estimate_score_cost(n_concepts=2, batch_size=1, df_to_score=session.in_df)
     assert single["steps"]["score"][0] > batched["steps"]["score"][0]
+
+
+# auto_suggest_parameters ================================
+
+def test_small_targets_still_ask_for_one_concept_per_cluster(session):
+    # F5: floor(2 / 3) was 0, so the prompt asked for "0 unique topic"
+    assert session.auto_suggest_parameters(target_n_concepts=2)["synth_n_concepts"] == 1

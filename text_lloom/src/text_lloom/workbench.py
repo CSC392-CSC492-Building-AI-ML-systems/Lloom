@@ -321,7 +321,9 @@ class lloom:
         summ_n_bullets = max(1, math.floor(filter_n_quotes * bullet_per_quote))
 
         est_n_clusters = 3
-        synth_n_concepts = math.floor(target_n_concepts / est_n_clusters)
+        # Per-cluster count. At least 1: for targets below 3, floor() gave 0 and the
+        # prompt asked for "0" concepts, which the model ignored
+        synth_n_concepts = max(1, math.floor(target_n_concepts / est_n_clusters))
         params = {
             "filter_n_quotes": filter_n_quotes,
             "summ_n_bullets": summ_n_bullets,
@@ -573,7 +575,8 @@ class lloom:
             df_concepts["synth_doc_col"] = df_concepts[f"{concept_col_prefix}_name"] + ": " + df_concepts[f"{concept_col_prefix}_prompt"]
             df_cluster_in = df_concepts
             synth_doc_col = "synth_doc_col"
-            synth_n_concepts = math.floor(synth_n_concepts * 0.75)
+            # Never fewer than 1 per cluster (floor(1 * 0.75) was 0)
+            synth_n_concepts = max(1, math.floor(synth_n_concepts * 0.75))
         print("✅ Done with concept generation!")
 
     def get_concepts_json(self):
