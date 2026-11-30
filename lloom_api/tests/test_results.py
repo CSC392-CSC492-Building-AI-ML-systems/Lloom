@@ -27,7 +27,7 @@ def client(tmp_path, monkeypatch):
 def add_run(client, session=None, run_id="run-1", status="Completed"):
     with transaction(client.app.state.db_path) as connection:
         create_project(connection, project_id="project-1", name="P", description="",
-                       created_at=TIMESTAMP, last_opened_at=TIMESTAMP)
+                       created_at=TIMESTAMP, last_opened_at=TIMESTAMP, owner_user_id="test-user")
         create_dataset(connection, dataset_id="dataset-1", project_id="project-1", name="reviews.csv",
                        format="CSV", file_blob=b"", columns=[], text_columns=[], row_count=0,
                        sample_rows=[], id_column="doc_id", created_at=TIMESTAMP)

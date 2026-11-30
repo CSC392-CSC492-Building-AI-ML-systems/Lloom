@@ -6,7 +6,7 @@ from typing import Any
 from uuid import uuid4
 
 import pandas as pd
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, HTTPException, Request, status, Depends
 from pydantic import BaseModel
 from text_lloom.workbench import lloom
 
@@ -16,13 +16,16 @@ from app.db import (
     get_latest_job,
     get_project,
     get_run,
+    get_owned_project,
+    get_owned_run,
     list_runs_for_project,
     transaction,
     update_run_config,
     update_run_draft,
 )
 from app.jobs import RunNotStartable, job_response, now
-from app.settings import OPENAI_URL, close_models
+from app.settings import OPENAI_URL, close_models, read_configuration
+from app.auth import require_authenticated
 
 router = APIRouter(tags=["runs"])
 
@@ -152,8 +155,8 @@ def build_draft(config: RunRequest, dataset: sqlite3.Row, models: dict) -> dict[
 
 # Construct and close backend-owned clients in the same event loop. Injected
 # factories retain ownership, just as they do in the background worker.
-async def request_draft(config: RunRequest, dataset: sqlite3.Row, request: Request) -> dict[str, Any]:
-    models = request.app.state.get_models()
+async def request_draft(config: RunRequest, dataset: sqlite3.Row, request: Request, user: dict | None = None) -> dict[str, Any]:
+    models = request.app.state.get_models() if user is None else request.app.state.get_models_for_user(user)
     try:
         return build_draft(config, dataset, models)
     finally:
@@ -194,9 +197,9 @@ def run_response(connection, run: sqlite3.Row) -> dict[str, Any]:
 
 
 @router.post("/projects/{project_id}/runs", status_code=status.HTTP_201_CREATED)
-def create_draft_run(project_id: str, body: RunRequest, request: Request):
+def create_draft_run(project_id: str, body: RunRequest, request: Request, user: dict = Depends(require_authenticated)):
     with transaction(request.app.state.db_path) as connection:
-        if get_project(connection, project_id) is None:
+        if get_owned_project(connection, project_id, user["id"]) is None:
             raise HTTPException(404, "Project not found.")
 
         dataset = project_dataset(connection, project_id, body.datasetId)
@@ -209,7 +212,7 @@ def create_draft_run(project_id: str, body: RunRequest, request: Request):
         if errors:
             raise HTTPException(422, errors)
 
-        draft = asyncio.run(request_draft(body, dataset, request))
+        draft = asyncio.run(request_draft(body, dataset, request, user))
         n = len(list_runs_for_project(connection, project_id)) + 1
         run_id = uuid4().hex
         time = now()
@@ -229,9 +232,9 @@ def create_draft_run(project_id: str, body: RunRequest, request: Request):
 
 
 @router.patch("/runs/{run_id}")
-def update_draft_run(run_id: str, body: RunRequest, request: Request):
+def update_draft_run(run_id: str, body: RunRequest, request: Request, user: dict = Depends(require_authenticated)):
     with transaction(request.app.state.db_path) as connection:
-        run = get_run(connection, run_id)
+        run = get_owned_run(connection, run_id, user["id"])
         if run is None:
             raise HTTPException(404, "Run not found.")
         if run["status"] != "Draft":
@@ -250,7 +253,7 @@ def update_draft_run(run_id: str, body: RunRequest, request: Request):
         if errors:
             raise HTTPException(422, errors)
 
-        draft = asyncio.run(request_draft(body, dataset, request))
+        draft = asyncio.run(request_draft(body, dataset, request, user))
         update_run_draft(
             connection,
             run_id=run_id,
@@ -278,8 +281,21 @@ def model_used(session) -> dict[str, str]:
 # (the session is only saved when a job succeeds, so it is still the draft's).
 # The job generates the concepts, then scores every one of them.
 @router.post("/runs/{run_id}/start")
-def start_run(run_id: str, request: Request):
+def start_run(run_id: str, request: Request, user: dict = Depends(require_authenticated)):
     db_path = request.app.state.db_path
+
+    # Resolve ownership and the execution's model settings before creating work.
+    # The immutable in-memory snapshot is passed to the worker, never persisted.
+    with transaction(db_path) as connection:
+        run = get_owned_run(connection, run_id, user["id"])
+        if run is None:
+            raise HTTPException(404, "Run not found.")
+        if request.app.state.owns_models:
+            model_config = read_configuration(db_path, user, request.app.state.auth_settings)
+            if not model_config["api_key"].strip():
+                raise HTTPException(400, "Configure your model and API key in Model Settings before starting this run.")
+        else:
+            model_config = None
 
     # Runs later, in the worker thread
     async def work(session, progress):
@@ -314,7 +330,7 @@ def start_run(run_id: str, request: Request):
             await session.score(score_all=True, debug=False, progress=progress)
 
     try:
-        job_id = request.app.state.job_manager.submit(run_id, work)
+        job_id = request.app.state.job_manager.submit(run_id, work, model_config)
     except RunNotStartable as error:
         raise HTTPException(409, str(error)) from error
     except ValueError as error:
@@ -323,9 +339,9 @@ def start_run(run_id: str, request: Request):
 
 
 @router.get("/runs/{run_id}")
-def read_run(run_id: str, request: Request):
+def read_run(run_id: str, request: Request, user: dict = Depends(require_authenticated)):
     with transaction(request.app.state.db_path) as connection:
-        run = get_run(connection, run_id)
+        run = get_owned_run(connection, run_id, user["id"])
         if run is None:
             raise HTTPException(404, "Run not found.")
         response = run_response(connection, run)

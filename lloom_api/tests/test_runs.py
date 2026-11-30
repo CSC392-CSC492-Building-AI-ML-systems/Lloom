@@ -26,7 +26,7 @@ def client(monkeypatch, tmp_path, fake_models):
     with TestClient(create_app(get_models=fake_models)) as client:
         with transaction(client.app.state.db_path) as connection:
             create_project(connection, project_id="p1", name="Reviews", description="",
-                           created_at=TIMESTAMP, last_opened_at=TIMESTAMP)
+                           created_at=TIMESTAMP, last_opened_at=TIMESTAMP, owner_user_id="test-user")
             create_dataset(connection, dataset_id="d1", project_id="p1", name="reviews.csv", format="CSV",
                            file_blob=CSV, columns=["doc_id", "text", "rating"], text_columns=["text"],
                            row_count=3, sample_rows=[], id_column=None, created_at=TIMESTAMP)
@@ -208,11 +208,15 @@ def test_a_failed_run_can_be_started_again(client, fake_run, monkeypatch):
 
 
 @pytest.mark.parametrize("model", ["default", "gpt-4o-mini"])
-def test_saved_settings_are_used_for_drafts_and_background_runs(client, fake_run, model):
+def test_saved_settings_are_used_for_drafts_and_background_runs(client, fake_run, model, monkeypatch):
     app = client.app
+    from app.credentials import generate_key
+    from app.settings import configured_models
+    monkeypatch.setenv("MODEL_CREDENTIAL_ENCRYPTION_KEY", generate_key())
     app.state.owns_models = True
     app.state.get_models = partial(get_models, app.state.db_path)
-    app.state.job_manager.get_models = app.state.get_models
+    app.state.get_models_for_user = lambda user, config=None: configured_models(app.state.db_path, user, app.state.auth_settings, config)
+    app.state.job_manager.get_models = app.state.get_models_for_user
     app.state.job_manager.close_models = close_models
     response = client.put("/settings/models", json={"provider": "openai", "model": model, "apiKey": "dummy-merge-test"})
     assert response.status_code == 200
@@ -221,6 +225,24 @@ def test_saved_settings_are_used_for_drafts_and_background_runs(client, fake_run
     assert client.patch(f"/runs/{run['id']}", json=config(targetConcepts="8")).status_code == 200
     assert start_and_wait(client, run["id"])["status"] == "Completed"
     assert client.get(f"/runs/{run['id']}").json()["model"] == {"provider": "openai", "model": model}
+
+
+def test_job_uses_start_time_user_settings_snapshot(client, fake_run, monkeypatch):
+    from app.credentials import generate_key
+    from app.settings import configured_models
+    monkeypatch.setenv("MODEL_CREDENTIAL_ENCRYPTION_KEY", generate_key())
+    app = client.app
+    app.state.owns_models = True
+    app.state.get_models_for_user = lambda user, config=None: configured_models(app.state.db_path, user, app.state.auth_settings, config)
+    selected = []
+    app.state.job_manager.submit = lambda run_id, work, model_config=None: selected.append(model_config.copy()) or "job-snapshot"
+    body = {"provider": "openai", "model": "default", "apiKey": "snapshot-key-one"}
+    assert client.put("/settings/models", json=body).status_code == 200
+    run = create_draft(client)
+    assert client.post(f"/runs/{run['id']}/start").json() == {"jobId": "job-snapshot"}
+    assert selected[0]["api_key"] == "snapshot-key-one"
+    assert client.put("/settings/models", json={**body, "apiKey": "snapshot-key-two"}).status_code == 200
+    assert selected[0]["api_key"] == "snapshot-key-one"
 
 
 @pytest.mark.parametrize("owned, fails", [(True, False), (True, True), (False, False), (False, True)])

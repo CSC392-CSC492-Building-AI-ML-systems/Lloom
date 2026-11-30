@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import inspect
 import pickle
 import uuid
 from collections.abc import Awaitable, Callable
@@ -14,6 +15,7 @@ from app.db import (
     create_job,
     get_job,
     get_run,
+    get_project_owner_for_run,
     is_cancel_requested,
     request_job_cancel,
     start_job,
@@ -174,7 +176,7 @@ class JobManager:
         # One worker: extra jobs wait in the executor's queue, still Pending
         self.executor = ThreadPoolExecutor(max_workers=1)
 
-    def submit(self, run_id: str, fn: Work) -> str:
+    def submit(self, run_id: str, fn: Work, model_config: dict | None = None) -> str:
         """Record a Pending job for the run, schedule fn, and return the job ID at once.
 
         Raises ValueError if the run does not exist, and RunNotStartable if it
@@ -206,12 +208,12 @@ class JobManager:
         # The with block has committed by here, so anyone polling can see the job.
         # Only then do we hand the work to the worker.
 
-        self.executor.submit(self._work, job_id, run_id, fn)
+        self.executor.submit(self._work, job_id, run_id, fn, model_config)
         return job_id
 
     # Runs in the worker thread, when it is this job's turn
     @provider_diagnostics
-    def _work(self, job_id: str, run_id: str, fn: Work) -> None:
+    def _work(self, job_id: str, run_id: str, fn: Work, model_config: dict | None = None) -> None:
         # Nothing may escape this method: an exception here would vanish inside
         # the executor's Future and leave the job Running forever. Every way out
         # ends with the job and the run in a final status.
@@ -239,7 +241,16 @@ class JobManager:
             # Short connections on purpose: none is held open while fn runs (it can
             # take minutes), so other requests are never blocked by this job
             async def run_work():
-                models = self.get_models()
+                # Resolve owner from persisted project/run relationships, never from
+                # a request cookie or client-supplied identifier.
+                with transaction(self.db_path) as connection:
+                    owner_id = get_project_owner_for_run(connection, run_id)
+                if not owner_id:
+                    raise RuntimeError("Run has no project owner")
+                if len(inspect.signature(self.get_models).parameters) == 0:
+                    models = self.get_models()
+                else:
+                    models = self.get_models({"id": owner_id}, model_config)
                 try:
                     with transaction(self.db_path) as connection:
                         session = load_session(connection, run_id, models)

@@ -2,7 +2,7 @@
 
 Revised after approval of the W1–W10 scope and baseline inspection on the local branch `docs/consolidate-developer-guides` at `56e35d755c0796013877174ded5ffc768a9c4c2d` (Nov 29, 2026). The local tree was clean. The branch tracks `origin/docs/consolidate-developer-guides`; `develop` is `2c7a4b4`. Inspection used a command-scoped Git safe-directory setting; global Git ownership protections were not changed.
 
-This is a plan only. It does not authorize implementation, deployment, paid calls, database changes, or commits.
+This document records the approved plan and implementation status. W1 and W2 are merged. W3 implementation has passed manual acceptance testing and is awaiting merge. Public deployment remains prohibited until essential W9 safeguards are complete.
 
 ## 1. Verified baseline
 
@@ -69,16 +69,18 @@ Effort: S (small), M (medium), L (large). Branch suggestions are illustrative; i
 - **Acceptance:** Google first login provisions account; subsequent login identifies same subject; logout invalidates session; private routes reject anonymous requests; no live Google required for CI.
 - **Dependencies/PR:** after Phase 1; `auth-google-sessions`; M.
 
-### Phase 3 — W3 ownership, credential isolation and account deletion foundation
+### Phase 3 — W3 ownership and credential isolation (implementation complete; merge pending)
 
-- **Database:** add user ownership to projects, datasets, runs and jobs; user-keyed model settings; foreign keys/indexes. Since production starts clean, no production legacy-data migration is needed. Local upgrade must not silently assign local projects: preserve them as unowned/local-only until an explicit operator migration/adoption procedure is run, or keep local schema mode separate. Never reset local DB.
-- **Authorization:** all route queries scope through authenticated user. Results, exports, job status/cancel and datasets resolve through owned resources. Reject guessed IDs uniformly. Next forwards session cookie; FastAPI validates it and derives owner.
-- **Credential security:** encrypt user API keys with maintained authenticated encryption and host-held key; expose only `hasKey`; clear operation deletes ciphertext. Separate local Ollama/environment settings from hosted policy. Hosted users cannot reach operator API credentials.
-- **Account deletion:** endpoint revokes all sessions and safely removes owned projects/datasets/runs/jobs/settings. If a job is active, reject with conflict or request cancellation and wait for terminal state before cleanup. Use transactionally consistent cascade; define audit/log treatment without retaining secrets or content.
-- **Tests:** two-user isolation matrix for every route, forged identity fields, jobs/results/exports, settings secrecy, account deletion/session revocation, active-job deletion behavior, migration preservation.
-- **Files:** `db.py`, migration modules, every API router, settings and auth, test fixtures.
-- **Dependencies/conflicts:** after W2, before management endpoints; coordinate F4–F6 `runs.py` edits.
-- **Acceptance/PR:** no cross-account access; no credential fallback/leak; deleted account cannot reuse sessions and owned data is removed safely. `auth-resource-ownership`; L.
+- **Database:** migration 3 adds nullable project ownership; dataset, run, job, result, and export access inherits ownership through project relationships. It adds same-project run/dataset integrity triggers, encrypted per-user model settings, a credential key-check sentinel, and encrypted quarantine for legacy global credentials. Legacy projects remain unowned until explicit local CLI adoption. Migration stops on inconsistent legacy relationships without rewriting them.
+- **Authorization:** project creation derives the owner only from the authenticated session. All project/run/job/results/export queries and mutations are owner-scoped and return consistent 404s for inaccessible records. Checks precede serialized-session loading, provider construction, and background execution. Next forwards session cookies; FastAPI remains the authorization authority.
+- **Credential security:** AES-256-GCM credentials use user/context-bound associated data and a persistent 32-byte base64url key supplied by `MODEL_CREDENTIAL_ENCRYPTION_KEY`. Missing, malformed, or incorrect keys fail closed. Hosted Google users cannot fall back to operator or developer credentials. Environment/Ollama fallback remains restricted to explicitly enabled local development auth.
+- **Background execution:** owner identity comes from persisted run/project relationships, not the initiating session. Each job retains an in-memory model configuration snapshot; retries resolve the owner's current settings.
+- **Legacy operations:** the local-only adoption CLI requires explicit IDs and verified-backup confirmation; project and quarantined credential adoption are separate operations. Historical backups, WAL files, and freed SQLite pages may still retain pre-migration plaintext credentials.
+- **Tests/acceptance:** 373 backend/LLooM tests passed in Docker; 40 frontend tests passed; frontend lint/typecheck/format/build passed. Manual two-account ownership and settings acceptance passed. Docker persistence, backup/restore, wrong-key rejection, and logout checks passed. No live Google calls or paid provider requests were used for automated tests.
+- **Scope boundary:** account deletion and credential clearing remain W7 work. W3 does not add user-facing management pages.
+- **Files:** migration/database helpers, credentials module, local adoption CLI, resource routers/job manager/settings, tests, environment templates, and deployment/API documentation.
+- **Dependencies/conflicts:** F4 PR #67 was merged into `develop` before W3 integration. F6 PR #66 remains open and non-mergeable; coordinate overlap in `runs.py`, `jobs.py`, and `lloom_api/README.md` before resolving it. W3 contains no F6 implementation.
+- **Acceptance/PR:** no cross-account access or credential fallback/leak; legacy resources remain inaccessible until adopted; manual acceptance passed. Branch `feature/user-resource-isolation`; merge is pending.
 
 ### Phase 4 — W4 Project Settings (separate PR)
 
@@ -127,6 +129,7 @@ Effort: S (small), M (medium), L (large). Branch suggestions are illustrative; i
 - **Controls:** upload byte/row/text caps; run parameter and document limits; per-user active-run and global concurrency caps; rate limits for auth, upload, draft, start and model test; provider allowlist; execution timeouts; safe logging/errors using existing sanitization; secure cookies and CSRF; spend estimates and explicit run confirmation; dependency/image checks; host firewall, updates and key rotation.
 - **Restart behavior:** verify interrupted jobs fail safely, retry is explicit, and no automatic paid rerun occurs. Preserve safe persisted errors.
 - **Tests:** boundary, rate, concurrency, secret redaction, restart/retry, production config rejection of dev bypass.
+- **Deferred from W3 image review:** measure and optimize the approximately 1.92 GB expanded API image (not a W3 regression; W2 and W3 are equivalent at that metric). Consider removing build toolchains from the runtime image and separating notebook/Jupyter dependencies from the API install while preserving notebook compatibility. Profile the observed 70–84 second cold API startup; existing evidence points to CPU-heavy scientific imports, but the startup path has not been profiled. These are W9 tasks, not W3 blockers.
 - **Dependencies:** implement critical limits with relevant endpoint PRs; final audit before launch.
 - **Acceptance/PR:** documented limits are enforced server-side; `production-safeguards`; M.
 

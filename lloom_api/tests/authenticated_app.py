@@ -14,6 +14,15 @@ def create_resource_test_app(*args, **kwargs):
         "id": "test-user", "identity_provider": "development", "provider_sub": "resource-test",
         "email": "test@localhost", "email_verified": 1, "name": "Test User", "picture_url": None,
     }
+    @app.on_event("startup")
+    def add_test_user():
+        from app.db import transaction
+        from datetime import datetime, timezone
+        stamp = datetime.now(timezone.utc).isoformat()
+        with transaction(app.state.db_path) as connection:
+            connection.execute("""INSERT OR IGNORE INTO users
+                (id, identity_provider, provider_sub, email, email_verified, name, picture_url, created_at, updated_at)
+                VALUES ('test-user','development','resource-test','test@localhost',1,'Test User',NULL,?,?)""", (stamp, stamp))
     return app
 
 

@@ -14,8 +14,10 @@ from fastapi import (
     HTTPException, 
     Request,
     UploadFile, 
-    status
+    status,
+    Depends,
 )
+from app.auth import require_authenticated
 
 from app.db import (
     create_dataset,
@@ -23,6 +25,8 @@ from app.db import (
     get_project,
     list_datasets_for_project,
     list_projects,
+    list_projects_for_user,
+    get_owned_project,
     list_runs_for_project,
     transaction,
     update_project_last_opened,
@@ -177,6 +181,7 @@ async def create_project_with_datasets(
     description: Annotated[str, Form()] = "",
     # Optional list of uploaded files
     files: Annotated[list[UploadFile] | None, File()] = None,
+    user: dict = Depends(require_authenticated),
 ):
     if not name.strip():
         raise HTTPException(422, "Project name is required.")
@@ -218,6 +223,7 @@ async def create_project_with_datasets(
             description=description.strip(),
             created_at=created_at,
             last_opened_at=created_at,
+            owner_user_id=user["id"],
         )
 
         # holds clients dataset info
@@ -271,9 +277,9 @@ async def create_project_with_datasets(
 @router.get("")
 
 # Get project handler
-def get_projects(request: Request):
+def get_projects(request: Request, user: dict = Depends(require_authenticated)):
     with transaction(request.app.state.db_path) as connection:
-        rows = list_projects(connection)
+        rows = list_projects_for_user(connection, user["id"])
 
     return [
         {
@@ -296,10 +302,11 @@ def get_projects(request: Request):
 def get_project_by_id(
     project_id: str,
     request: Request,
+    user: dict = Depends(require_authenticated),
 ):  
     with transaction(request.app.state.db_path) as connection:
         # searching for proj via proj id 
-        project = get_project(connection, project_id)
+        project = get_owned_project(connection, project_id, user["id"])
 
         # No proj found case
         if project is None:

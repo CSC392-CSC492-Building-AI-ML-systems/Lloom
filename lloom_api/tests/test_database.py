@@ -16,10 +16,8 @@ from app.db import (
     get_job,
     get_project,
     get_run,
-    get_settings,
     initialize_database,
     open_connection,
-    save_settings,
     update_run_state,
     update_run_status,
 )
@@ -384,55 +382,17 @@ def test_every_status_and_format_in_the_code_is_accepted_by_the_schema(tmp_path)
         connection.close()
 
 
-def test_settings_table_holds_only_one_row(tmp_path):
+def test_user_model_settings_are_separate_and_store_ciphertext(tmp_path):
     _, connection = make_connection(tmp_path)
 
     try:
-        connection.execute(
-            "INSERT INTO settings (id, provider, model) VALUES (1, 'openai', 'default')"
-        )
-
-        # The key defaults to empty, and a second row is refused
-        assert connection.execute("SELECT api_key FROM settings").fetchone()[0] == ""
-        with pytest.raises(sqlite3.IntegrityError):
-            connection.execute(
-                "INSERT INTO settings (id, provider, model) VALUES (2, 'openai', 'gpt-4o')"
-            )
-    finally:
-        connection.close()
-
-
-def test_get_settings_returns_none_until_something_is_saved(tmp_path):
-    _, connection = make_connection(tmp_path)
-
-    try:
-        assert get_settings(connection) is None
-
-        # Insert by hand, so this test does not depend on save_settings
-        connection.execute(
-            "INSERT INTO settings (id, provider, model, api_key) VALUES (1, 'openai', 'gpt-4o', 'sk-test')"
-        )
-
-        settings = get_settings(connection)
-
-        assert settings["provider"] == "openai"
-        assert settings["model"] == "gpt-4o"
-        assert settings["api_key"] == "sk-test"
-    finally:
-        connection.close()
-
-
-def test_save_settings_replaces_the_saved_row_instead_of_adding_one(tmp_path):
-    _, connection = make_connection(tmp_path)
-
-    try:
-        save_settings(connection, provider="openai", model="default", api_key="sk-first")
-        save_settings(connection, provider="openai", model="gpt-4o", api_key="sk-second")
-
-        rows = connection.execute("SELECT * FROM settings").fetchall()
-
-        assert len(rows) == 1
-        assert rows[0]["model"] == "gpt-4o"
-        assert rows[0]["api_key"] == "sk-second"
+        for user_id in ("a", "b"):
+            connection.execute("""INSERT INTO users (id,identity_provider,provider_sub,created_at,updated_at)
+                VALUES (?,'google',?,?,?)""", (user_id, user_id, TIMESTAMP, TIMESTAMP))
+            connection.execute("INSERT INTO user_model_settings VALUES (?, 'openai','default',?,?,1)",
+                               (user_id, b"ciphertext-" + user_id.encode(), b"0123456789ab"))
+        rows = connection.execute("SELECT * FROM user_model_settings").fetchall()
+        assert len(rows) == 2
+        assert "api_key" not in rows[0].keys()
     finally:
         connection.close()
