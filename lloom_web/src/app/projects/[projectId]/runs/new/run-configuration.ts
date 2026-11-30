@@ -30,6 +30,14 @@ export function validateConfiguration(
         !dataset?.columns.includes(configuration.documentIdColumn)
     )
         errors.documentIdColumn = "Select an ID column from this dataset.";
+    // F4 fix
+    if (
+        configuration.documentIdColumn &&
+        configuration.documentIdColumn === configuration.textColumn
+    )
+        errors.documentIdColumn =
+            "Choose an ID column that is different from the text column.";
+
     const count = Number(configuration.targetConcepts);
     if (!configuration.targetConcepts.trim() || !Number.isSafeInteger(count) || count < 1)
         errors.targetConcepts = "Enter a positive whole number.";

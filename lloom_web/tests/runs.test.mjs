@@ -140,3 +140,50 @@ test("missing settings, server rejection and unavailable backend remain distinct
     const route = sourceLoader()("app/api/projects/[projectId]/runs/route.ts");
     assert.equal((await route.POST(request("POST"), context())).status, 502);
 });
+
+
+
+
+// New F4 Forntend test suites
+
+// proving same col check we added in rin-configuration.ts on line 30 hold.
+
+test("configuration rejects an ID column that is also the text column", () => {
+    const { validateConfiguration } = sourceLoader()(
+        "app/projects/[projectId]/runs/new/run-configuration.ts",
+    );
+
+    const configuration = {
+        datasetId: "d1",
+        textColumn: "text",
+        documentIdColumn: "text",
+        targetConcepts: "6",
+        seedPhrase: "",
+        synthesisRounds: 1,
+        automaticReview: true,
+    };
+    const datasets = [
+        {id: "d1",name: "Reviews",columns: ["doc_id", "text"], textColumns: ["text"],},
+    ];
+    
+    const errors = validateConfiguration(configuration, datasets);
+
+    assert.equal(errors.documentIdColumn,"Choose an ID column that is different from the text column.",);
+    assert.equal(Object.keys(errors).length, 1);
+});
+
+
+//testing F4 frontend's backend-error mapper in run-contract.ts. Testing the for-loop
+
+test("run field errors preserve approved backend ID-column messages", () => {
+    const { runFieldErrors } = sourceLoader()("lib/api/run-contract.ts");
+
+    const sameColumn = runFieldErrors({documentIdColumn:"Choose an ID column that is different from the text column.",});
+    assert.equal(sameColumn.documentIdColumn,"Choose an ID column that is different from the text column.",);
+
+    const duplicateOrMissing = runFieldErrors({documentIdColumn: "Every row needs its own ID. This column has missing or repeated values.",});
+    assert.equal(
+        duplicateOrMissing.documentIdColumn,
+        "Every row needs its own ID. This column has missing or repeated values.",
+    );
+});
