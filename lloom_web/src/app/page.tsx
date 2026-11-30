@@ -2,8 +2,12 @@ import Header from "@/components/Header";
 import ProjectActions from "@/components/ProjectActions";
 import RecentProjects from "@/components/RecentProjects";
 import RefreshProjects from "@/components/RefreshProjects";
+import { requireUser } from "@/lib/auth-guard";
 
-export default function Home() {
+export const dynamic = "force-dynamic";
+
+export default async function Home() {
+    await requireUser("/");
     return (
         <div className="flex min-h-dvh flex-col md:h-dvh md:overflow-hidden">
             <RefreshProjects />

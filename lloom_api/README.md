@@ -21,7 +21,12 @@ set "TIKTOKEN_CACHE_DIR=%CD%\.playwright-mcp\b4-token-cache"
 set "LLM_BASE_URL="
 set "OPENAI_API_KEY="
 set "LLOOM_DB_PATH=%CD%\lloom_api\lloom-openai-demo.db"
-python -m uvicorn app.main:app --app-dir lloom_api --host 127.0.0.1 --port 8000
+set "APP_ENV=development"
+set "APP_ORIGIN=http://localhost:3000"
+set "SESSION_COOKIE_SECURE=false"
+set "LLM_DEV_AUTH_BYPASS=true"
+for /f %i in ('python -c "import secrets; print(secrets.token_urlsafe(48))"') do set "OAUTH_TRANSACTION_SECRET=%i"
+python -m uvicorn app.main:app --app-dir lloom_api --host 127.0.0.1 --port 8000 --no-access-log
 ```
 
 macOS/Linux, from the same directory:
@@ -31,7 +36,9 @@ source .venv/bin/activate
 export PYTHONUTF8=1 TIKTOKEN_CACHE_DIR="$PWD/.playwright-mcp/b4-token-cache"
 unset LLM_BASE_URL OPENAI_API_KEY
 export LLOOM_DB_PATH="$PWD/lloom_api/lloom-openai-demo.db"
-python -m uvicorn app.main:app --app-dir lloom_api --host 127.0.0.1 --port 8000
+export APP_ENV=development APP_ORIGIN=http://localhost:3000 SESSION_COOKIE_SECURE=false
+export LLM_DEV_AUTH_BYPASS=true OAUTH_TRANSACTION_SECRET="$(python -c 'import secrets; print(secrets.token_urlsafe(48))')"
+python -m uvicorn app.main:app --app-dir lloom_api --host 127.0.0.1 --port 8000 --no-access-log
 ```
 
 This named, ignored database preserves projects across restarts. Choose another filename
@@ -46,6 +53,28 @@ do not run the clearing commands above if deliberately using that alternative.
 
 Precedence: **saved UI settings -> developer `LLM_*` -> `OPENAI_API_KEY` default mix**.
 An invalid existing configuration fails instead of silently falling through.
+
+## Authentication (W2)
+
+FastAPI owns Google OIDC login and opaque, SQLite-backed seven-day sessions. For non-Docker
+development, install the API project alongside the library:
+
+```cmd
+python -m pip install -e text_lloom -e "lloom_api[dev]"
+```
+
+Google credentials and the independent OAuth transaction signing secret stay server-side.
+The optional local development sign-in is off unless explicitly enabled and cannot start in
+production. W2 does not add ownership: signed-in accounts can still access shared prototype
+data and global model settings, so public deployment remains prohibited until W3 ownership
+and W9 safeguards land. See [deployment setup](../deploy/README.md#local-development-authentication-windows-cmd)
+for the local and Google OAuth configuration.
+
+The browser session and CSRF cookies are HttpOnly; Next.js forwards only those auth cookies to
+FastAPI. Every unsafe authenticated request also requires an exact `Origin` match and a
+session-bound CSRF value whose hash is stored with the session. `/auth/me` and all resource
+responses are marked `Cache-Control: no-store, private`. Google access and refresh tokens are
+not stored.
 
 - Saved settings are OpenAI-only and global to that SQLite database. Blank-key saves preserve
   an existing stored UI key, but cannot copy environment credentials into SQLite.
@@ -86,8 +115,8 @@ Errors are sanitized before persistence and again during serialization, includin
 errors. Successful result content is preserved. [Security details](../internal_docs/web-architecture.md#security-boundary)
 cover categories, client ownership and custom logging limitations.
 
-Credentials are stored in plaintext SQLite for this prototype. There is no authentication,
-per-user isolation, public-service abuse protection or old-schema migration. Historical
+Credentials are stored in plaintext SQLite for this prototype. W2 adds authentication but not
+per-user isolation or public-service abuse protection. Historical
 records/log archives are not scrubbed. Cancellation is cooperative; failed attempts may incur
 unrecorded charges. Read [known limitations](../internal_docs/known-limitations.md), including
 incomplete scoring and result/export edge cases, before demonstrating the application.

@@ -8,6 +8,14 @@ services:
       LLOOM_DB_PATH: /data/lloom.db
       PYTHONUTF8: "1"
       NLTK_DATA: /usr/local/share/nltk_data
+      APP_ENV: ${APP_ENV:-production}
+      APP_ORIGIN: ${APP_ORIGIN:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-}
+      OAUTH_TRANSACTION_SECRET: ${OAUTH_TRANSACTION_SECRET:-}
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-true}
+      LLM_DEV_AUTH_BYPASS: ${LLM_DEV_AUTH_BYPASS:-false}
     volumes:
       - lloom_data:/data
     expose:
@@ -19,7 +27,7 @@ services:
       retries: 5
       start_period: 90s
     restart: unless-stopped
-    networks: [private]
+    networks: [private, api_outbound]
 
   web:
     build:
@@ -28,6 +36,9 @@ services:
       target: runner
     environment:
       LLOOM_API_BASE_URL: http://api:8000
+      APP_ENV: ${APP_ENV:-production}
+      APP_ORIGIN: ${APP_ORIGIN:-}
+      LLM_DEV_AUTH_BYPASS: ${LLM_DEV_AUTH_BYPASS:-false}
     depends_on:
       api:
         condition: service_healthy
@@ -70,4 +81,6 @@ volumes:
 networks:
   private:
     internal: true
+  api_outbound:
+    driver: bridge
   edge:

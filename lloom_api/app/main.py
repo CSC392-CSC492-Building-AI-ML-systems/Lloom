@@ -3,7 +3,7 @@ from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
@@ -17,6 +17,13 @@ from app.db import (
     transaction,
 )
 from app.jobs import JobManager, cancel_job, job_response, now
+from app.auth import (
+    configure_auth,
+    require_authenticated,
+    router as auth_router,
+    settings_from_env,
+    validate_auth_settings,
+)
 from app.settings import configured_models, close_models, router as settings_router
 # lloom_api/lloom.db, independent of the current directory
 DEFAULT_DB_PATH = Path(__file__).resolve().parent.parent / "lloom.db"
@@ -34,8 +41,9 @@ _default_get_models = get_models
 
 
 # get_models is a parameter so tests (and later B7) can hand in fake models
-def create_app(get_models: Callable[[], dict] = get_models) -> FastAPI:
+def create_app(get_models: Callable[[], dict] = get_models, auth_settings=None) -> FastAPI:
     app = FastAPI(title="LLooM API")
+    configure_auth(app, auth_settings or settings_from_env())
 
     @app.middleware("http")
     async def safe_request_errors(request, call_next):
@@ -43,22 +51,29 @@ def create_app(get_models: Callable[[], dict] = get_models) -> FastAPI:
         # FastAPI still handles normal HTTP/validation errors with their contracts.
         with quiet_provider_logs():
             try:
-                return await call_next(request)
+                response = await call_next(request)
+                response.headers["Cache-Control"] = "no-store, private"
+                return response
             except Exception as error:
-                return JSONResponse(status_code=500, content={"detail": safe_message(error)})
+                return JSONResponse(
+                    status_code=500,
+                    content={"detail": safe_message(error)},
+                    headers={"Cache-Control": "no-store, private"},
+                )
 
     # Project and dataset upload routes
     from app.projects import router as projects_router
     from app.results import router as results_router
 
-    app.include_router(projects_router)
-    app.include_router(settings_router)
+    app.include_router(auth_router)
+    app.include_router(projects_router, dependencies=[Depends(require_authenticated)])
+    app.include_router(settings_router, dependencies=[Depends(require_authenticated)])
 
     # Draft run routes
     from app.runs import router as runs_router
 
-    app.include_router(runs_router)
-    app.include_router(results_router)
+    app.include_router(runs_router, dependencies=[Depends(require_authenticated)])
+    app.include_router(results_router, dependencies=[Depends(require_authenticated)])
     app.add_middleware(
         CORSMiddleware,
         allow_origins=FRONTEND_ORIGINS,
@@ -84,6 +99,7 @@ def create_app(get_models: Callable[[], dict] = get_models) -> FastAPI:
 
     @app.on_event("startup")
     def create_database():
+        validate_auth_settings(app.state.auth_settings)
         with safe_errors():
             initialize_database(app.state.db_path)
         # No worker exists yet, so any job still Pending or Running was cut off
@@ -115,7 +131,7 @@ def create_app(get_models: Callable[[], dict] = get_models) -> FastAPI:
     # which is before the route returns, so the client never sees the old state.
     # An error raised inside the block (like the 404 below) rolls it back.
     @app.post("/runs/{run_id}/cancel")
-    def cancel_run(run_id: str):
+    def cancel_run(run_id: str, user: dict = Depends(require_authenticated)):
         with transaction(app.state.db_path) as connection:
             job = get_latest_job(connection, run_id)
             if job is None:
@@ -126,7 +142,7 @@ def create_app(get_models: Callable[[], dict] = get_models) -> FastAPI:
         return job_response(job)
 
     @app.get("/jobs/{job_id}")
-    def read_job(job_id: str):
+    def read_job(job_id: str, user: dict = Depends(require_authenticated)):
         with transaction(app.state.db_path) as connection:
             job = get_job(connection, job_id)
         if job is None:

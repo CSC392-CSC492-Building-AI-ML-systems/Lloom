@@ -3,7 +3,6 @@ import Link from "next/link";
 import { CircleHelp } from "lucide-react";
 import SearchIcon from "@/components/icons/SearchIcon";
 import ProfileMenu from "@/components/ProfileMenu";
-import { defaultProfile } from "@/components/profile.fixtures";
 
 type HeaderProps = {
     showSearch?: boolean;
@@ -77,7 +76,7 @@ export default function Header({ showSearch = true }: HeaderProps) {
                 </button>
 
                 {/* Profile */}
-                <ProfileMenu profile={defaultProfile} />
+                <ProfileMenu profile={{ status: "logged-out" }} />
             </nav>
         </header>
     );

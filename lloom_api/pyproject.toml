@@ -10,6 +10,8 @@ requires-python = ">=3.10"
 
 # text_lloom isn't listed (pip can't use relative paths); install it with pip install -e ./text_lloom
 dependencies = [
+    "authlib>=1.7.1,<2",
+    "itsdangerous>=2.2,<3",
     "fastapi>=0.110",
     "pydantic>=2,<3",
     "uvicorn>=0.29",

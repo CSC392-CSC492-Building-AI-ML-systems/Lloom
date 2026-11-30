@@ -12,7 +12,7 @@ from openai import AuthenticationError, RateLimitError
 
 import app.settings as settings
 from app.db import get_settings, initialize_database, save_settings, transaction
-from app.main import create_app, get_models
+from authenticated_app import create_resource_test_app as create_app, get_models
 from text_lloom.llm import DEFAULT_MODEL_NAMES
 from offline import offline  # Autouse protection even without the optional -p offline flag.
 

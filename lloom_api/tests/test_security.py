@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 from app.db import transaction
 from app.jobs import JobManager
-from app.main import create_app
+from authenticated_app import create_resource_test_app as create_app
 from text_lloom.errors import MESSAGES
 from test_jobs import MODELS, add_run, make_database, read_state
 

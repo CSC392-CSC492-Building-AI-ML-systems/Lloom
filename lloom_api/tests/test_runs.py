@@ -11,7 +11,7 @@ import text_lloom.workbench as wb
 from fastapi.testclient import TestClient
 
 from app.db import create_dataset, create_project, get_run, transaction, update_run_state, update_run_status
-from app.main import create_app, get_models
+from authenticated_app import create_resource_test_app as create_app, get_models
 from app.settings import close_models
 from app.runs import request_draft
 

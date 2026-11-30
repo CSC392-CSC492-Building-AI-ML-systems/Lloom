@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.db import create_run, get_dataset, open_connection
-from app.main import create_app
+from authenticated_app import create_resource_test_app as create_app
 
 #path to repo root
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
