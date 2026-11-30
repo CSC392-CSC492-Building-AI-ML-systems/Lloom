@@ -215,3 +215,14 @@ def test_export_run_with_no_session_is_409(client):
     run_id = add_run(client, session=None, status="Draft")
     assert client.get(f"/runs/{run_id}/export?format=csv").status_code == 409
 
+
+
+
+# test for F3 fix, it tests the LLOOM dataset with an id and text only, making sure documents
+# are still listed, and LLOOM WEB will not crash. 
+def test_dataset_with_only_id_and_text_still_lists_its_documents(client, scored_session):
+    scored_session.in_df = scored_session.in_df[["doc_id", "text"]]
+    body = results(client, scored_session)
+    assert [d["id"] for d in body["documents"]] == ["1", "2", "3", "4", "5"]
+    assert all(d["metadata"] == {} for d in body["documents"])
+    assert body["groupings"] == []
