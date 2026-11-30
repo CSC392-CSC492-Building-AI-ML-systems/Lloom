@@ -104,14 +104,16 @@ Effort: S (small), M (medium), L (large). Branch suggestions are illustrative; i
 - **Dependencies/conflicts:** W3 ownership helpers and W4 transaction patterns are reused. F6 PR #66 is merged into `develop`; W5 does not edit `runs.py`.
 - **PR/effort:** `feature/dataset-management`; merge pending.
 
-### Phase 6 — W6 Run Settings and management (separate PR)
+### Phase 6 - W6 Run Settings and management (implementation complete; merge pending)
 
-- **Contract:** preserve existing `PATCH /runs/{id}` draft configuration contract unchanged. Add separate `PATCH /runs/{id}/metadata` (or equivalent) accepting `{name}` for rename. Completed and non-draft configuration stays immutable. `GET /runs/{id}` shows saved configuration and execution metadata. `DELETE /runs/{id}` only for terminal states; active jobs return conflict. Optional duplicate-to-draft endpoint only if inexpensive and safe.
-- **UI:** configuration/execution summary, rename, delete confirmation, active-state guard and clear lifecycle errors.
-- **Tests:** draft PATCH compatibility; completed config immutability; rename only changes metadata; active deletion conflict; ownership.
-- **Files:** `runs.py`, DB helper/migration if needed, run API route/client, Run Settings page/dialog.
-- **Dependencies/conflict:** Phase 3; coordinate with F5/F6 before editing `runs.py`.
-- **PR/effort:** `run-settings-management`; M.
+- **Status:** Implemented on `feature/run-settings`; manual acceptance was reported as satisfactory; merge is pending. This records the overall acceptance report and does not claim that every individual check was separately reported.
+- **API:** `PATCH /runs/{id}/metadata` trims and validates names, rejects extra fields, and changes only the name and existing `updated_at` timestamp. Existing `PATCH /runs/{id}` draft configuration behavior remains; saving a stale editor preserves the persisted run name. `DELETE /runs/{id}` returns 404 for inaccessible runs and 409 when the run or any associated job is Pending or Running.
+- **Deletion and concurrency:** Deletion takes `BEGIN IMMEDIATE`, removes jobs and the run row transactionally, and preserves projects, datasets, unrelated runs, accounts, and settings. Run start/retry, cancellation, draft updates, and project/dataset deletion serialize through SQLite write transactions. Workers do not write after committing terminal state; queued cancelled jobs exit without resurrecting deleted runs. No migration was needed.
+- **Duplicate as Draft:** Reuses the existing draft creation endpoint, creates a new run/session, and recalculates estimates using current model settings. It copies only the dataset and supported analysis configuration; it does not copy jobs, execution history, costs, concepts, scores, or results, and it never starts automatically.
+- **UI:** Adds `/projects/{projectId}/runs/{runId}/settings`, settings navigation in project run rows and results, configuration and execution metadata, rename, Duplicate as Draft, and persisted-name deletion confirmation. Draft configuration links to the existing editor; non-Draft configuration is read-only. Fixture projects remain outside authenticated mutations.
+- **Verification:** 259 backend tests, 188 LLooM library tests, and 54 frontend tests passed. Frontend typecheck, lint, formatting, and production build passed. Isolated Docker smoke verified development authentication, project creation, dataset upload, run rename, session/data persistence across container removal and recreation, BFF run deletion, and preservation of the project/dataset. The smoke used a synthetic Draft run inserted into the isolated test database for settings/deletion checks; it did not execute generation or scoring through Docker. Manual acceptance was reported satisfactory; individual checks are not enumerated here.
+- **Deletion limitation:** Removing a run deletes it from the live SQLite database but does not guarantee forensic erasure from freed SQLite pages, WAL files, filesystem snapshots, or historical backups.
+- **PR/effort:** `feature/run-settings`; merge pending.
 
 ### Phase 7 — W7 Account Settings (separate PR)
 

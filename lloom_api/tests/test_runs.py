@@ -1,7 +1,9 @@
 # B5: draft runs, their cost estimate, and reading a run back
 # B7: starting a run (generate, then score)
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 import pickle
+import threading
 import time
 from functools import partial
 from types import SimpleNamespace
@@ -14,7 +16,7 @@ from fastapi.testclient import TestClient
 from text_lloom.concept_induction import FAILED_RATIONALE, FAILED_SCORE, SCORE_DF_OUT_COLS
 from text_lloom.errors import MESSAGES
 
-from app.db import create_dataset, create_project, get_run, transaction, update_run_state, update_run_status
+from app.db import create_dataset, create_job, create_project, get_run, transaction, update_run_state, update_run_status
 from authenticated_app import create_resource_test_app as create_app, get_models
 from app.settings import close_models
 from app.runs import request_draft
@@ -402,3 +404,263 @@ def test_a_retry_adds_to_the_earlier_spend(client, fake_run, monkeypatch):
     monkeypatch.setattr(ci, "score_helper", working_score_helper)
     assert start_and_wait(client, run["id"])["status"] == "Completed"
     assert client.get(f"/runs/{run['id']}").json()["actualCost"] == 0.5
+
+
+def test_metadata_rename_trims_name_and_preserves_run_data(client):
+    run = create_draft(client, name="Original")
+    with transaction(client.app.state.db_path) as connection:
+        before = dict(get_run(connection, run["id"]))
+
+    response = client.patch(f"/runs/{run['id']}/metadata", json={"name": "  Renamed  "})
+    assert response.status_code == 200
+    assert response.json()["name"] == "Renamed"
+    with transaction(client.app.state.db_path) as connection:
+        after = dict(get_run(connection, run["id"]))
+    for key in before.keys() - {"name", "updated_at"}:
+        assert after[key] == before[key]
+
+
+@pytest.mark.parametrize("body", [{"name": "   "}, {"name": "New", "status": "Completed"}])
+def test_metadata_rename_rejects_invalid_or_protected_fields(client, body):
+    run = create_draft(client)
+    response = client.patch(f"/runs/{run['id']}/metadata", json=body)
+    assert response.status_code == 422
+
+
+@pytest.mark.parametrize("active", ["Pending", "Running"])
+def test_metadata_rename_allows_active_run(client, active):
+    run = create_draft(client)
+    set_status(client, run["id"], active)
+    assert client.patch(f"/runs/{run['id']}/metadata", json={"name": "Live name"}).json()["name"] == "Live name"
+
+
+def test_stale_draft_editor_cannot_restore_old_run_name(client):
+    run = create_draft(client, name="Original")
+    assert client.patch(f"/runs/{run['id']}/metadata", json={"name": "Renamed"}).status_code == 200
+    response = client.patch(f"/runs/{run['id']}", json=config(name="Original", targetConcepts="8"))
+    assert response.status_code == 200
+    assert response.json()["name"] == "Renamed"
+    assert response.json()["configuration"]["targetConcepts"] == "8"
+
+
+@pytest.mark.parametrize("run_status", ["Draft", "Completed", "Failed", "Cancelled"])
+def test_delete_removes_run_and_jobs_but_preserves_project_and_dataset(client, run_status):
+    run = create_draft(client)
+    unrelated = create_draft(client, name="Unrelated run")
+    if run_status != "Draft":
+        set_status(client, run["id"], run_status)
+    with transaction(client.app.state.db_path) as connection:
+        create_job(connection, job_id="old-job", run_id=run["id"], status="Failed", step=None,
+                   done=0, total=0, error=None, created_at=TIMESTAMP, updated_at=TIMESTAMP)
+        connection.execute("""INSERT INTO user_model_settings
+            (user_id, provider, model, api_key_ciphertext, api_key_nonce, format_version)
+            VALUES ('test-user', 'openai', 'model', X'01', X'02', 1)""")
+
+    response = client.delete(f"/runs/{run['id']}")
+    assert response.status_code == 204
+    assert client.get(f"/runs/{run['id']}").status_code == 404
+    with transaction(client.app.state.db_path) as connection:
+        assert connection.execute("SELECT 1 FROM projects WHERE id='p1'").fetchone()
+        assert connection.execute("SELECT 1 FROM datasets WHERE id='d1'").fetchone()
+        assert get_run(connection, unrelated["id"]) is not None
+        assert connection.execute("SELECT 1 FROM jobs WHERE run_id=?", (run["id"],)).fetchone() is None
+        assert connection.execute("SELECT 1 FROM users WHERE id='test-user'").fetchone()
+        assert connection.execute("SELECT 1 FROM user_model_settings WHERE user_id='test-user'").fetchone()
+
+
+@pytest.mark.parametrize("active", ["Pending", "Running"])
+def test_delete_rejects_active_run_or_associated_job(client, active):
+    run = create_draft(client)
+    set_status(client, run["id"], "Draft")
+    with transaction(client.app.state.db_path) as connection:
+        create_job(connection, job_id="active-job", run_id=run["id"], status=active, step=None,
+                   done=0, total=0, error=None, created_at=TIMESTAMP, updated_at=TIMESTAMP)
+    response = client.delete(f"/runs/{run['id']}")
+    assert response.status_code == 409
+    assert client.get(f"/runs/{run['id']}").status_code == 200
+
+
+@pytest.mark.parametrize("active", ["Pending", "Running"])
+def test_delete_rejects_active_run_status_even_without_active_job(client, active):
+    run = create_draft(client)
+    set_status(client, run["id"], active)
+    assert client.delete(f"/runs/{run['id']}").status_code == 409
+
+
+def test_delete_unknown_run_returns_404(client):
+    assert client.delete("/runs/missing").status_code == 404
+
+
+def test_foreign_run_rename_and_delete_return_404(client):
+    run = create_draft(client)
+    with transaction(client.app.state.db_path) as connection:
+        connection.execute("""INSERT INTO users (id, identity_provider, provider_sub, created_at, updated_at)
+            VALUES ('another-user','google','other-sub',?,?)""", (TIMESTAMP, TIMESTAMP))
+        connection.execute("UPDATE projects SET owner_user_id='another-user' WHERE id='p1'")
+    assert client.patch(f"/runs/{run['id']}/metadata", json={"name": "Changed"}).status_code == 404
+    assert client.delete(f"/runs/{run['id']}").status_code == 404
+
+
+def test_run_deletion_rolls_back_on_failure(client, monkeypatch):
+    run = create_draft(client)
+    with transaction(client.app.state.db_path) as connection:
+        create_job(connection, job_id="history", run_id=run["id"], status="Failed", step=None,
+                   done=0, total=0, error=None, created_at=TIMESTAMP, updated_at=TIMESTAMP)
+
+    def fail(*args):
+        raise RuntimeError("injected deletion fault")
+
+    monkeypatch.setattr("app.runs.delete_run_records", fail)
+    response = client.delete(f"/runs/{run['id']}")
+    assert response.status_code == 500
+    with transaction(client.app.state.db_path) as connection:
+        assert get_run(connection, run["id"]) is not None
+        assert connection.execute("SELECT 1 FROM jobs WHERE id='history'").fetchone()
+
+
+def test_delete_run_releases_dataset_reference(client):
+    run = create_draft(client)
+    assert client.delete(f"/runs/{run['id']}").status_code == 204
+    assert client.delete("/projects/p1/datasets/d1").status_code == 204
+
+
+def hold_single_job_worker(client):
+    entered = threading.Event()
+    release = threading.Event()
+    future = client.app.state.job_manager.executor.submit(lambda: (entered.set(), release.wait(10)))
+    assert entered.wait(2)
+    return release, future
+
+
+@pytest.mark.parametrize("prior_status", ["Draft", "Failed"])
+def test_start_or_retry_winning_the_write_lock_blocks_deletion(client, prior_status):
+    run = create_draft(client)
+    if prior_status == "Failed":
+        set_status(client, run["id"], "Failed")
+    release, blocker = hold_single_job_worker(client)
+    try:
+        started = client.post(f"/runs/{run['id']}/start")
+        assert started.status_code == 200
+        assert client.delete(f"/runs/{run['id']}").status_code == 409
+        cancelled = client.post(f"/runs/{run['id']}/cancel")
+        assert cancelled.status_code == 200
+        assert cancelled.json()["status"] == "Cancelled"
+        assert client.delete(f"/runs/{run['id']}").status_code == 204
+    finally:
+        release.set()
+        blocker.result(timeout=3)
+    # The queued worker observes its cancelled job row is gone and exits without
+    # resurrecting the run or writing serialized results after deletion.
+    client.app.state.job_manager.executor.submit(lambda: None).result(timeout=3)
+    with transaction(client.app.state.db_path) as connection:
+        assert get_run(connection, run["id"]) is None
+        assert connection.execute("SELECT count(*) FROM jobs WHERE run_id=?", (run["id"],)).fetchone()[0] == 0
+
+
+def test_deletion_winning_before_start_or_draft_update_returns_404(client):
+    run = create_draft(client)
+    assert client.delete(f"/runs/{run['id']}").status_code == 204
+    assert client.post(f"/runs/{run['id']}/start").status_code == 404
+    assert client.patch(f"/runs/{run['id']}", json=config()).status_code == 404
+    assert client.post(f"/runs/{run['id']}/cancel").status_code == 404
+    with transaction(client.app.state.db_path) as connection:
+        assert connection.execute("SELECT count(*) FROM jobs WHERE run_id=?", (run["id"],)).fetchone()[0] == 0
+
+
+def test_delete_during_slow_draft_recalculation_prevents_orphan_update(client, monkeypatch):
+    run = create_draft(client)
+    entered = threading.Event()
+    release = threading.Event()
+    original = request_draft
+
+    async def slow_request_draft(*args, **kwargs):
+        entered.set()
+        assert release.wait(5)
+        return await original(*args, **kwargs)
+
+    monkeypatch.setattr("app.runs.request_draft", slow_request_draft)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pending_patch = pool.submit(lambda: client.patch(f"/runs/{run['id']}", json=config(targetConcepts="8")))
+        assert entered.wait(3)
+        assert client.delete(f"/runs/{run['id']}").status_code == 204
+        release.set()
+        assert pending_patch.result(timeout=10).status_code == 404
+    with transaction(client.app.state.db_path) as connection:
+        assert get_run(connection, run["id"]) is None
+
+
+def test_completed_worker_can_be_deleted_after_terminal_write(client, fake_run):
+    run = create_draft(client)
+    assert start_and_wait(client, run["id"])["status"] == "Completed"
+    # Ensure the worker function itself has returned after committing its terminal state.
+    client.app.state.job_manager.executor.submit(lambda: None).result(timeout=3)
+    assert client.delete(f"/runs/{run['id']}").status_code == 204
+    with transaction(client.app.state.db_path) as connection:
+        assert get_run(connection, run["id"]) is None
+        assert connection.execute("SELECT count(*) FROM jobs WHERE run_id=?", (run["id"],)).fetchone()[0] == 0
+
+
+def test_cancelled_queued_job_can_be_deleted_without_worker_resurrection(client, fake_run):
+    run = create_draft(client)
+    release, blocker = hold_single_job_worker(client)
+    try:
+        started = client.post(f"/runs/{run['id']}/start")
+        assert started.status_code == 200
+        cancelled = client.post(f"/runs/{run['id']}/cancel")
+        assert cancelled.status_code == 200
+        assert cancelled.json()["status"] == "Cancelled"
+        assert client.delete(f"/runs/{run['id']}").status_code == 204
+    finally:
+        release.set()
+        blocker.result(timeout=3)
+    time.sleep(0.05)
+    with transaction(client.app.state.db_path) as connection:
+        assert get_run(connection, run["id"]) is None
+        assert connection.execute("SELECT count(*) FROM jobs WHERE run_id=?", (run["id"],)).fetchone()[0] == 0
+
+
+def test_project_and_dataset_deletion_are_serialized_with_run_deletion(client):
+    first = create_draft(client)
+    assert client.delete(f"/runs/{first['id']}").status_code == 204
+    assert client.delete("/projects/p1/datasets/d1").status_code == 204
+    # The project remains intact after individual run and dataset cleanup.
+    assert client.get("/projects/p1").status_code == 200
+    assert client.delete("/projects/p1").status_code == 204
+    assert client.delete(f"/runs/{first['id']}").status_code == 404
+    assert client.delete("/projects/p1/datasets/d1").status_code == 404
+
+
+def test_project_deletion_first_makes_run_deletion_return_404(client):
+    run = create_draft(client)
+    assert client.delete("/projects/p1").status_code == 204
+    assert client.delete(f"/runs/{run['id']}").status_code == 404
+
+
+def test_draft_creation_contract_can_duplicate_configuration_as_fresh_draft(client, monkeypatch):
+    builds = []
+    original_request_draft = request_draft
+
+    async def tracked_request_draft(*args, **kwargs):
+        result = await original_request_draft(*args, **kwargs)
+        builds.append(result)
+        return result
+
+    monkeypatch.setattr("app.runs.request_draft", tracked_request_draft)
+    source = create_draft(client, name="Original", targetConcepts="12", seedPhrase="delivery")
+    set_status(client, source["id"], "Completed")
+    with transaction(client.app.state.db_path) as connection:
+        connection.execute("UPDATE runs SET cost_so_far=0.25 WHERE id=?", (source["id"],))
+        create_job(connection, job_id="completed-attempt", run_id=source["id"], status="Completed", step="Score",
+                   done=3, total=3, error=None, created_at=TIMESTAMP, updated_at=TIMESTAMP)
+    source = client.get(f"/runs/{source['id']}").json()
+    duplicate = client.post("/projects/p1/runs", json={**source["configuration"], "name": "Original (Copy)"})
+    assert duplicate.status_code == 201
+    copy = duplicate.json()
+    assert copy["id"] != source["id"]
+    assert copy["status"] == "Draft"
+    assert copy["configuration"] == source["configuration"]
+    assert copy["actualCost"] is None and copy["latestJob"] is None
+    assert len(builds) == 2
+    with transaction(client.app.state.db_path) as connection:
+        assert connection.execute("SELECT count(*) FROM jobs WHERE run_id=?", (copy["id"],)).fetchone()[0] == 0
+        assert get_run(connection, copy["id"])["cost_so_far"] == 0

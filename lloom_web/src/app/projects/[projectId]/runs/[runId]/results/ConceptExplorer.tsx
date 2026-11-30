@@ -170,17 +170,17 @@ function ExplorerContent({
                     <span className="rounded-full bg-success-surface px-5 py-1.5 text-[13px] text-success">
                         Completed
                     </span>
-                    <button
-                        type="button"
-                        className={linkClass}
-                        onClick={() =>
-                            setNotice(
-                                "Run Settings is not implemented yet. No configuration has been changed.",
-                            )
-                        }
-                    >
-                        Run Settings
-                    </button>
+                    {source === "backend" ? (
+                        <Link
+                            prefetch={false}
+                            className={linkClass}
+                            href={`/projects/${encodeURIComponent(projectId)}/runs/${encodeURIComponent(results.runId)}/settings`}
+                        >
+                            Run Settings
+                        </Link>
+                    ) : (
+                        <span className="text-sm text-content-secondary">Fixture results</span>
+                    )}
                 </div>
             </div>
             <p className="text-[13px] text-content-secondary">

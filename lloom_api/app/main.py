@@ -145,7 +145,9 @@ def create_app(get_models: Callable[[], dict] = get_models, auth_settings=None) 
     # An error raised inside the block (like the 404 below) rolls it back.
     @app.post("/runs/{run_id}/cancel")
     def cancel_run(run_id: str, user: dict = Depends(require_authenticated)):
-        with transaction(app.state.db_path) as connection:
+        # Take the same SQLite write lock as run deletion before reading the run
+        # and latest job, so a stale cancellation can't write against a deleted run.
+        with transaction(app.state.db_path, immediate=True) as connection:
             run = get_owned_run(connection, run_id, user["id"])
             if run is None:
                 raise HTTPException(status_code=404, detail="Run not found.")
