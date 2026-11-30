@@ -16,6 +16,8 @@ MESSAGES = {
     "response": "The provider returned an invalid response. Check provider compatibility before retrying.",
     "configuration": "Unable to construct models. Check model configuration and metadata.",
     "unexpected": "Execution failed. Check model settings and backend configuration before retrying.",
+    "no_concepts": "No concepts were generated. Try again, or change the seed or the dataset.",
+    "scores_failed": "Most scores failed, so the results would be unreliable. Check the model settings and try again.",
 }
 
 
