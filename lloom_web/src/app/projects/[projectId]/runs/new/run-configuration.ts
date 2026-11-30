@@ -35,8 +35,7 @@ export function validateConfiguration(
         configuration.documentIdColumn &&
         configuration.documentIdColumn === configuration.textColumn
     )
-        errors.documentIdColumn =
-            "Choose an ID column that is different from the text column.";
+        errors.documentIdColumn = "Choose an ID column that is different from the text column.";
 
     const count = Number(configuration.targetConcepts);
     if (!configuration.targetConcepts.trim() || !Number.isSafeInteger(count) || count < 1)
