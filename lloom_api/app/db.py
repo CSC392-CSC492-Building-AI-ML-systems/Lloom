@@ -509,6 +509,19 @@ def list_datasets_for_project(connection: sqlite3.Connection,project_id: str,) -
         (project_id,),).fetchall()
 
 
+def dataset_is_referenced_by_run(connection: sqlite3.Connection, dataset_id: str) -> bool:
+    return connection.execute(
+        "SELECT 1 FROM runs WHERE dataset_id=? LIMIT 1", (dataset_id,)
+    ).fetchone() is not None
+
+
+def delete_dataset(connection: sqlite3.Connection, *, project_id: str, dataset_id: str) -> None:
+    connection.execute(
+        "DELETE FROM datasets WHERE id=? AND project_id=?",
+        (dataset_id, project_id),
+    )
+
+
 
 # Now the Run functions 
 
