@@ -79,7 +79,9 @@ def get_results(run_id: str, request: Request):
     active = [c for c in session.concepts.values() if c.active]
 
     # to_json sends NaN as null and numpy numbers as plain JSON numbers
-    metadata = json.loads(df[other_cols].to_json(orient="records"))
+
+    # F3 fix, fail case fix: table with no col gives "[]", soe ach doc gets "{}"
+    metadata = json.loads(df[other_cols].to_json(orient="records")) if other_cols else [{} for _ in range(len(df))]
     documents = [
         {"id": str(doc_id), "text": str(text), "metadata": meta}
         for doc_id, text, meta in zip(df[id_col], df[text_col], metadata)
