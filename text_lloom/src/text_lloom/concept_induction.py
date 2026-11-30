@@ -625,6 +625,18 @@ def get_concept_by_name(concepts, concept_name):
             return c_id, c
     return None, None
 
+# The matrix and exports use concept names as column names, so no two concepts can share one.
+# Repeats get a number: "Delivery", "Delivery (2)", ...
+def unique_concept_names(concepts):
+    taken = set()
+    for c in concepts.values():
+        name, n = c.name, 1
+        while name in taken:
+            n += 1
+            name = f"{c.name} ({n})"
+        c.name = name
+        taken.add(name)
+
 # Model merges concepts that are similar or overlapping
 # Input: concept_df (columns: doc_id, text, concept_id, concept_name, concept_prompt)
 # Parameters: n_concepts
