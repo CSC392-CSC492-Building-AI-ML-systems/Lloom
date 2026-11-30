@@ -176,6 +176,21 @@ def test_start_generates_scores_and_records_the_results(client, fake_run):
     assert client.post("/runs/missing/start").status_code == 404
 
 
+# F5: generation can make more concepts than the target; only the best `target` are kept and scored
+def test_extra_concepts_are_cut_to_the_target(client, fake_run, monkeypatch):
+    async def review_select(concepts, max_concepts, model, sess):
+        return list(concepts)[:max_concepts]
+
+    monkeypatch.setattr(wb, "review_select", review_select)
+    run = create_draft(client, targetConcepts="1")  # fake_run makes 2 concepts
+    assert start_and_wait(client, run["id"])["status"] == "Completed"
+
+    session = saved_session(client, run["id"])
+    active = [c_id for c_id, c in session.concepts.items() if c.active]
+    assert len(active) == 1
+    assert set(session.results) == set(active)  # only the kept concept was scored
+
+
 def test_a_failed_run_can_be_started_again(client, fake_run, monkeypatch):
     run = create_draft(client)
     working_synthesize = wb.synthesize
