@@ -250,3 +250,61 @@ def test_same_id_and_text_column_returns_422(client):
 
 
 
+# New F4 and tests and helpers, for further backend testing. 
+
+# creates a dataset, based off client, dataset_id, and csv
+
+def add_dataset(client, dataset_id, csv):
+    with transaction(client.app.state.db_path) as connection:
+        create_dataset(
+            connection,
+            dataset_id=dataset_id,
+            project_id="p1",
+            name=f"{dataset_id}.csv",
+            format="CSV",
+            file_blob=csv,
+            columns=["doc_id", "text"],
+            text_columns=["text"],
+            row_count=3,
+            sample_rows=[],
+            id_column=None,
+            created_at=TIMESTAMP,
+        )
+
+
+
+@pytest.mark.parametrize("csv", [
+    b"doc_id,text\n1,Late.\n1,Cold.\n2,Fine.\n",
+    b"doc_id,text\n1,Late.\n,Cold.\n2,Fine.\n",
+])
+
+
+
+# non unique Id test 
+def test_ids_that_are_not_unique_return_422(client, csv):
+    add_dataset(client, "d2", csv)
+
+    response = client.post("/projects/p1/runs", json=config(datasetId="d2"))
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == {
+        "documentIdColumn":
+            "Every row needs its own ID. This column has missing or repeated values."
+    }
+
+
+# checks that deiting an existing draft run, can't be used to sneak in an ID col = text col.
+def test_patch_with_same_id_and_text_column_returns_422(client):
+    run = create_draft(client)
+
+    response = client.patch(
+        f"/runs/{run['id']}",
+        json=config(documentIdColumn="text"),
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == {
+        "documentIdColumn":
+            "Choose an ID column that is different from the text column."
+    }
+
