@@ -78,8 +78,11 @@ export function executionFailure(error: unknown) {
                       ? "The run or attempt changed. Check status before acting."
                       : status === 400
                         ? "Check Model Settings, then retrieve run status."
-                        : "Unable to confirm the execution request. Check status before trying another request.",
+                        : status === 429
+                          ? "Too many analysis requests. Wait before trying again."
+                          : "Unable to confirm the execution request. Check status before trying another request.",
         },
+        retryAfter: error instanceof ApiError ? error.retryAfter : undefined,
     };
 }
 export async function getProjectRun(projectId: string, runId: string) {
@@ -148,8 +151,14 @@ export function draftFailure(error: unknown) {
                 ? "Only a Draft run can be edited. Return to the project to check its status."
                 : status === 422
                   ? "Check the highlighted configuration fields."
-                  : status === 504
-                    ? "The draft request timed out."
-                    : "Unable to save the draft. Check the backend and try again.";
-    return { status, body: { detail: message, fields, modelSettingsRequired: status === 400 } };
+                  : status === 429
+                    ? "Too many draft requests. Wait before trying again."
+                    : status === 504
+                      ? "The draft request timed out."
+                      : "Unable to save the draft. Check the backend and try again.";
+    return {
+        status,
+        retryAfter: error instanceof ApiError ? error.retryAfter : undefined,
+        body: { detail: message, fields, modelSettingsRequired: status === 400 },
+    };
 }

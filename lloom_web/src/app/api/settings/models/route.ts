@@ -13,8 +13,14 @@ export async function GET() {
     try {
         return NextResponse.json(await getModelSettings(), { headers });
     } catch (error) {
-        const { status, detail } = settingsFailure(error);
-        return NextResponse.json({ detail }, { status, headers });
+        const { status, detail, retryAfter } = settingsFailure(error);
+        return NextResponse.json(
+            { detail },
+            {
+                status,
+                headers: retryAfter ? { ...headers, "Retry-After": retryAfter } : headers,
+            },
+        );
     }
 }
 

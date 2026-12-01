@@ -1,6 +1,11 @@
 import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
-import { ApiError, requestJson } from "@/lib/api/client";
+import {
+    ApiError,
+    configuredRequestBodyLimit,
+    forwardUploadRequest,
+    UploadTooLargeError,
+} from "@/lib/api/client";
 
 export const runtime = "nodejs";
 const headers = { "Cache-Control": "no-store, private" };
@@ -14,27 +19,34 @@ function failure(error: unknown) {
 
 export async function POST(request: Request, context: { params: Promise<{ projectId: string }> }) {
     const { projectId } = await context.params;
-    let form: FormData;
     try {
-        form = await request.formData();
-    } catch {
-        return NextResponse.json(
-            { detail: "Unable to read the upload. Select the files again and retry." },
-            { status: 400, headers },
+        const limit = await configuredRequestBodyLimit();
+        const response = await forwardUploadRequest(
+            request,
+            `/projects/${encodeURIComponent(projectId)}/datasets`,
+            limit,
         );
-    }
-
-    try {
-        const added = await requestJson(`/projects/${encodeURIComponent(projectId)}/datasets`, {
-            method: "POST",
-            body: form,
-            cache: "no-store",
-            timeoutMs: 60_000,
+        if (response.ok) {
+            revalidatePath(`/projects/${encodeURIComponent(projectId)}`);
+            revalidatePath(`/projects/${encodeURIComponent(projectId)}/runs/new`);
+        }
+        return new NextResponse(response.body, {
+            status: response.status,
+            headers: {
+                ...headers,
+                ...(response.headers.get("content-type")
+                    ? { "Content-Type": response.headers.get("content-type")! }
+                    : {}),
+            },
         });
-        revalidatePath(`/projects/${encodeURIComponent(projectId)}`);
-        revalidatePath(`/projects/${encodeURIComponent(projectId)}/runs/new`);
-        return NextResponse.json(added, { status: 201, headers });
     } catch (error) {
+        if (error instanceof UploadTooLargeError)
+            return NextResponse.json(
+                {
+                    detail: "The upload exceeds the configured request size limit. Remove files or choose smaller files and retry.",
+                },
+                { status: 413, headers },
+            );
         return failure(error);
     }
 }

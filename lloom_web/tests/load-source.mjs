@@ -56,6 +56,7 @@ export function sourceLoader() {
                 URL,
                 URLSearchParams,
                 FormData,
+                ReadableStream,
                 AbortSignal,
                 AbortController,
                 setTimeout: (...args) => globalThis.setTimeout(...args),

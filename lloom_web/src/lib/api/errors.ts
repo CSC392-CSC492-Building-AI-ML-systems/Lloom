@@ -4,6 +4,7 @@ export class ApiError extends Error {
         public readonly kind: "http" | "connection" | "timeout" | "response",
         public readonly status?: number,
         public readonly detail?: unknown,
+        public readonly retryAfter?: string | null,
     ) {
         super(message);
         this.name = "ApiError";
@@ -26,5 +27,11 @@ export function errorDetail(body: unknown): string | undefined {
                 )
                 .join("; ") || undefined
         );
+    }
+    if (typeof body.detail === "object" && body.detail !== null) {
+        const messages = Object.entries(body.detail)
+            .filter((entry): entry is [string, string] => typeof entry[1] === "string")
+            .map(([field, message]) => `${field}: ${message.slice(0, 500)}`);
+        return messages.join("; ") || undefined;
     }
 }

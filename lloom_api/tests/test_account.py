@@ -207,8 +207,8 @@ def test_delete_serializes_against_an_authenticated_project_upload(account_clien
         assert release_delete.wait(5)
         original_delete(connection, owner_id)
 
-    async def observed_prepare(uploads):
-        result = await original_prepare(uploads)
+    async def observed_prepare(uploads, limits):
+        result = await original_prepare(uploads, limits)
         upload_prepared.set()
         return result
 

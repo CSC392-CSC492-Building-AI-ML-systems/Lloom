@@ -113,6 +113,13 @@ test("structured and Pydantic field errors preserve known fields without echoing
     let body = await response.json();
     assert.equal(body.fields.textColumn, "Select a text column from this dataset.");
     assert.doesNotMatch(JSON.stringify(body), /untrusted-input|do-not-echo/);
+    detail = {
+        textColumn:
+            "Document text in row 3 exceeds 8,000 characters. Edit the source dataset and upload it again; LLooM does not truncate documents.",
+    };
+    response = await route.POST(request("POST"), context());
+    body = await response.json();
+    assert.match(body.fields.textColumn, /8,000 characters/);
     detail = [{ loc: ["body", "targetConcepts"], msg: "unsafe", input: "private" }];
     response = await route.POST(request("POST"), context());
     body = await response.json();

@@ -1,8 +1,8 @@
 # LLooM Web: Application Completion and Deployment Plan
 
-Baseline refreshed for W8 on Nov 30, 2026. `develop` and `origin/develop` are synchronized at `82b0c6919782e93f0676454e4023f21f7679696b`. W7 Account Settings is merged as PR #72, including its test correction to scope the stale session cookie to the test host. W8 work is on `feature/ui-completion`, created from that baseline. Git ownership protections were handled with command-scoped safe-directory settings; global Git configuration was not changed.
+Baseline refreshed for W9 on Nov 30, 2026. `origin/develop` was fetched and verified at W8 merge `e30e8ccfcbf40e57e6075624ff032ef039d30b6e`, including the W8 CI corrections. W9 work is on `feature/production-hardening`, created from that baseline. Git ownership protections use command-scoped safe-directory settings; global Git configuration was not changed.
 
-This document records the approved plan and implementation status. W1-W7 and F1-F6 are merged. W8 UI implementation is complete on `feature/ui-completion`; dashboard, project search, and settings layout manual acceptance passed, while results manual acceptance is deferred to W10 end-to-end testing. W8 PR merge is pending. W9 production safeguards and W10 deployment have not started. Public deployment remains prohibited until essential W9 safeguards are complete.
+This document records the approved plan and implementation status. W1-W8 and F1-F6 are merged. W8 dashboard, project search, and settings layout manual acceptance passed; results acceptance remains W10A work. W9 implementation is complete and accepted based on automated verification, isolated container smoke checks, and resource benchmarks; the pull request is pending. No W9 manual acceptance session was performed. See `internal_docs/w9-production-hardening.md` for W9 controls, findings, and verification. W10A owns final end-to-end acceptance, comprehensive documentation cleanup, primary web README consolidation, and deployment handoff. W10B owns actual public deployment and live acceptance, handled primarily by the other developer. W9 does not provision infrastructure, select a host, or start W10A/W10B work.
 
 ## 1. Verified baseline
 
@@ -123,39 +123,39 @@ Effort: S (small), M (medium), L (large). Branch suggestions are illustrative; i
 - **Verification:** focused and full test results are recorded in the implementation report; isolated Docker smoke and manual acceptance passed.
 - **PR/effort:** `feature/account-settings`; M.
 
-### Phase 8 — W8 UI Completion (implementation complete; partial manual acceptance; PR merge pending)
+### Phase 8 — W8 UI Completion (merged at `e30e8cc`; partial manual acceptance)
 
 - **Audit/action:** centre API & Model Settings to match Account Settings. Standardize settings-page layout, maximum content width, header alignment, and spacing. Remove the redundant Open Project button and Import Project (project import/export is out of scope). Implement dashboard search by project name and description using existing project summaries. Remove the Advanced Model Settings placeholder. Complete Help/About navigation. Audit remaining non-functional controls and placeholders. Preserve automatic pipeline review/selection and result CSV/JSON.
 - **Dashboard:** remove Open Project and Import Project, retain New Project, rename Recents to Projects, and filter existing summaries client-side by case-insensitive name/description without changing last-opened order. Desktop/mobile controls share one dashboard query; whitespace is empty; empty-project and no-match states differ. Fixture data stays on its existing explicit route and is never merged with authenticated project summaries.
 - **Settings:** use a shared centered max-width layout across Account, API & Model, Project and Run Settings. Remove the unsupported Advanced tab while retaining functional model controls.
 - **Results/navigation:** implement derived Outlier Details using existing results/selectors, excluding incomplete scores and preserving grouping/document URL state. Complete Help/About with task guidance and verified project/research links. Preserve backend-provided groupings, concept/document details and result CSV/JSON exports.
 - **Verification:** 63 frontend regression tests pass, including 6 W8 focused cases; lint, typecheck and format checks pass; production build passes. One isolated Compose smoke used a fresh named volume, local development auth, no provider calls, dashboard project creation/search/clear, responsive mobile search, Help Escape/focus restoration, fixture Outlier Details/grouping/document navigation. Manual acceptance passed for dashboard, project search and settings layouts. Results were not manually verified because no completed analysis was available; defer this check to W10 end-to-end acceptance. `git diff --check` passed. The existing development DB is untouched.
-- **Dependencies/PR:** auth routing settled; implementation is ready on `feature/ui-completion`; PR merge pending. W10 owns manual results verification. S–M.
+- **Dependencies/PR:** auth routing settled; implementation merged at `e30e8cc`. W10A owns manual results verification. S–M.
 
-### Phase 9 — W9 safeguards and hardening
+### Phase 9 — W9 Production Hardening (implementation complete and accepted; PR pending)
 
-- **Controls:** upload byte/row/text caps; run parameter and document limits; per-user active-run and global concurrency caps; rate limits for auth, upload, draft, start and model test; provider allowlist; execution timeouts; safe logging/errors using existing sanitization; secure cookies and CSRF; spend estimates and explicit run confirmation; dependency/image checks; host firewall, updates and key rotation.
+- **Controls:** configurable upload/request/shape/text/name/run-configuration limits; per-user and global job admission; bounded per-user/global rate limits for upload, draft, start/retry and model test; existing safe error handling, production auth checks, dependency audit, and container optimization. Existing authentication, provider restrictions, execution lifecycle, CSRF, and SQLite architecture are retained.
 - **Restart behavior:** verify interrupted jobs fail safely, retry is explicit, and no automatic paid rerun occurs. Preserve safe persisted errors.
 - **Tests:** boundary, rate, concurrency, secret redaction, restart/retry, production config rejection of dev bypass.
-- **Deferred from W3 image review:** measure and optimize the approximately 1.92 GB expanded API image (not a W3 regression; W2 and W3 are equivalent at that metric). Consider removing build toolchains from the runtime image and separating notebook/Jupyter dependencies from the API install while preserving notebook compatibility. Profile the observed 70–84 second cold API startup; existing evidence points to CPU-heavy scientific imports, but the startup path has not been profiled. These are W9 tasks, not W3 blockers.
-- **Dependencies:** implement critical limits with relevant endpoint PRs; final audit before launch.
-- **Acceptance/PR:** documented limits are enforced server-side; `production-safeguards`; M.
+- **Deferred from W3 image review:** multi-stage API image reduced displayed size from 1.92 GB to 1.48 GB while retaining notebook/library dependencies. Import profiling attributes most cumulative import time to `umap`/`pynndescent`; broad lazy loading is deferred. See the W9 report for measurement limitations and results-size risk.
+- **Dependencies:** remain single-process/single-worker with SQLite. No provider requests or hosting provisioning are part of W9.
+- **Verification/acceptance:** 472 backend/LLooM tests and 63 frontend tests passed; lint, typecheck, formatting, production build, production-container builds and isolated smoke checks passed; Compose and Caddy validation passed; audited locked dependencies reported no known vulnerabilities; offline resource benchmarks and concurrent admission checks completed. W9 is accepted on this basis; manual acceptance was waived and was not performed. The pull request is pending on `feature/production-hardening`. W9-specific configuration, measurements, and limitations are in `internal_docs/w9-production-hardening.md`.
 
-### Phase 10 — W10 acceptance and deployment
+### Phase 10 — W10A acceptance, documentation and handoff; W10B deployment
 
-- **Steps:** production clean DB initialization/migrations; DNS, Caddy HTTPS, Google production OAuth callback; persistence and backup restore; restart/recovery; two-account isolation; project/dataset/run lifecycle; complete authenticated analysis; CSV/JSON exports; resource/performance measurements; final docs and reproducible demonstration.
+- **W10A — final acceptance and handoff:** production DB initialization/migrations; DNS/Caddy/OAuth readiness review; persistence and backup restore; restart/recovery; two-account isolation; project/dataset/run lifecycle; completed-results and CSV/JSON acceptance; resource/performance confirmation; comprehensive docs cleanup, make `lloom_web/README.md` the web-app primary entry point, retain the root README with only a short link to the web README, and prepare reproducible handoff materials.
 - **Deferred UI acceptance:** manually verify completed-analysis results, concept/document navigation, Outlier Details classification and grouping context, and CSV/JSON exports using the authenticated end-to-end workflow. W8 results were not manually accepted because no completed analysis was available; automated tests and the isolated Docker smoke provide interim coverage.
 - **Provider calls:** one bounded real-provider smoke test only after explicit spending approval and budget; no paid CI calls.
-- **Coordination:** F1-F6 are integrated; run the complete regression suite at final acceptance and verify notebook compatibility and research deliverables.
+- **W10B — actual deployment/live acceptance:** another developer primarily owns infrastructure provisioning, selected-host deployment, public OAuth/TLS verification, persistence/backup checks, and live acceptance. Provider and infrastructure are not selected or provisioned in W9. W10A completes documentation and acceptance; W10B performs deployment. W9 documents only W9-specific changes and findings.
 - **Acceptance:** HTTPS, private FastAPI, persistent/restore-tested data, no cross-account access, no operator-key use, completed workflow, exports, restart safety and VPS capacity demonstrated.
 - **PR/effort:** `acceptance-vps-launch`; M.
 
 ## 4. Priorities, risks and unresolved decisions
 
-1. W1-W7 and F1-F6 are merged; W7 manual acceptance is complete.
-2. W8 UI implementation is complete; dashboard/search/settings manual acceptance passed, results manual verification is deferred to W10, and PR merge is pending.
-3. Keep W8 isolated from W9-W10; do not merge its PR before review. Plan W9 safeguards before W10 acceptance.
-4. Enforce W9 essential limits throughout; complete W10 only after F1–F6 and research deliverables are ready.
+1. W1-W8 and F1-F6 are merged at or before `e30e8cc`; W8 results acceptance remains open for W10A.
+2. W9 is complete and accepted based on automated verification and benchmarks; its pull request is pending from `feature/production-hardening`. Manual W9 acceptance was waived, not performed.
+3. W10A owns final end-to-end acceptance, comprehensive documentation cleanup, the web README entry-point consolidation, and deployment handoff. W10B owns actual deployment and live acceptance, primarily by the other developer.
+4. No hosting provider or infrastructure was selected or provisioned in W9; Render remains a possible option, not a requirement.
 
 W7 implementation decisions: use the existing session/CSRF boundary and SQLite schema; do not restore deleted resources on Google re-registration; retain the existing backup and forensic-erasure limitations.
 
@@ -167,6 +167,6 @@ W7 started from the verified W6 merge at `3e9ba64`; implementation and manual ac
 
 ## 6. W8 baseline and implementation
 
-W8 started from synchronized `develop` / `origin/develop` at `82b0c69`, which includes W7 PR #72 and the CI test correction. Implementation is complete on `feature/ui-completion`; dashboard, project search and settings layout manual acceptance passed. Results were not manually verified because no completed analysis was available; W10 end-to-end acceptance will cover results and exports. W8 PR merge is pending. The implementation removes Open Project, Import Project and the Advanced Model Settings tab; centers the four settings pages; adds shared, ordered, client-side dashboard search; completes Help/About and derived Outlier Details; and updates frontend/roadmap documentation. Analysis CSV/JSON exports, automatic concept review, backend grouping data and existing project/dataset/run/account operations remain available. Fixture and authenticated project data remain separate.
+W8 started from `82b0c69`, which includes W7 PR #72 and its CI correction. It is merged at `e30e8cc` after its CI corrections. Dashboard, project search and settings layout manual acceptance passed. Results were not manually verified because no completed analysis was available; W10A acceptance covers results and exports. The implementation removes Open Project, Import Project and the Advanced Model Settings tab; centers the four settings pages; adds shared, ordered, client-side dashboard search; completes Help/About and derived Outlier Details; and updates frontend/roadmap documentation. Analysis CSV/JSON exports, automatic concept review, backend grouping data and existing project/dataset/run/account operations remain available. Fixture and authenticated project data remain separate.
 
-Validation: `npm test` (63 passing), `npm run check` (lint, typecheck, Prettier check), `npm run build`, and `git diff --check` passed. One isolated `lloom-w8-smoke` Compose stack used a temporary named volume and was browser-checked without provider calls; the existing development database was untouched. W9 work and deployment have not started.
+Validation: `npm test` (63 passing), `npm run check` (lint, typecheck, Prettier check), `npm run build`, and `git diff --check` passed. One isolated `lloom-w8-smoke` Compose stack used a temporary named volume and was browser-checked without provider calls; the existing development database was untouched. W9 implementation and findings are recorded in `internal_docs/w9-production-hardening.md`; deployment remains W10B work.

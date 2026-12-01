@@ -1,6 +1,6 @@
 ﻿annotated-doc==0.0.7
 annotated-types==0.8.0
-Authlib==1.7.1
+Authlib==1.9.1
 cryptography==50.0.2
 anyio==4.16.0
 anywidget==0.9.7

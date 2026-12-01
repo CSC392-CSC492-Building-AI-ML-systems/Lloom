@@ -101,13 +101,6 @@ export function runFromApi(value: unknown): RunDetail | undefined {
     return { ...value, configuration } as RunDetail;
 }
 
-// New F4 constant to allow for fix,
-
-const documentIdColumnMessages = new Set([
-    "Choose an ID column that is different from the text column.",
-    "Every row needs its own ID. This column has missing or repeated values.",
-]);
-
 // Only known configuration fields/messages cross the mutation boundary.
 const fieldMessages: Partial<Record<keyof RunConfiguration, string>> = {
     datasetId: "Select a dataset.",
@@ -127,26 +120,31 @@ export function runFieldErrors(detail: unknown): ConfigurationErrors {
         : record(detail)
           ? Object.keys(detail)
           : [];
-    // for (const key of keys)
-    //     if (typeof key === "string" && Object.hasOwn(fieldMessages, key)) {
-    //         const field = key as keyof RunConfiguration;
-    //         errors[field] = fieldMessages[field];
-    //     }
-
-    // new loop that perserves the two known-safe backend messages and keeps exisitng fall back, during
-    // unexpected cases
-
     for (const key of keys) {
         if (typeof key !== "string" || !Object.hasOwn(fieldMessages, key)) continue;
         const field = key as keyof RunConfiguration;
         const backendMessage =
             record(detail) && typeof detail[key] === "string" ? detail[key] : undefined;
-        errors[field] =
-            field === "documentIdColumn" &&
+        const safeDynamicMessage =
             backendMessage &&
-            documentIdColumnMessages.has(backendMessage)
-                ? backendMessage
-                : fieldMessages[field];
+            backendMessage.length <= 500 &&
+            ((field === "targetConcepts" &&
+                /^Enter a whole number from \d+ to \d+\.$/.test(backendMessage)) ||
+                (field === "seedPhrase" &&
+                    /^Seed phrase must be \d+ characters or fewer\.$/.test(backendMessage)) ||
+                (field === "documentIdColumn" &&
+                    [
+                        "Choose an ID column that is different from the text column.",
+                        "Every row needs its own ID. This column has missing or repeated values.",
+                    ].includes(backendMessage)) ||
+                (field === "textColumn" &&
+                    (/^Document text in row [\d,]+ exceeds [\d,]+ characters\. Edit the source dataset and upload it again; LLooM does not truncate documents\.$/.test(
+                        backendMessage,
+                    ) ||
+                        /^The selected text column exceeds the configured (?:[\d,.]+ MiB|[\d,]+ bytes) analysis text limit\. Choose a smaller dataset or a different text column\.$/.test(
+                            backendMessage,
+                        ))));
+        errors[field] = safeDynamicMessage ? backendMessage! : fieldMessages[field];
     }
 
     return errors;

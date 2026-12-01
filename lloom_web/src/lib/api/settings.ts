@@ -13,10 +13,12 @@ export function settingsFailure(error: unknown) {
     const status =
         error instanceof ApiError ? (error.status ?? (error.kind === "timeout" ? 504 : 502)) : 500;
     const detail =
-        error instanceof ApiError && status === 422
-            ? invalidSettingsError
-            : safeSettingsMessage(error instanceof ApiError ? error.message : undefined);
-    return { status, detail };
+        status === 429
+            ? "Too many connection tests. Wait before trying again."
+            : error instanceof ApiError && status === 422
+              ? invalidSettingsError
+              : safeSettingsMessage(error instanceof ApiError ? error.message : undefined);
+    return { status, detail, retryAfter: error instanceof ApiError ? error.retryAfter : undefined };
 }
 
 export function settingsInput(value: unknown): ModelSettingsInput {

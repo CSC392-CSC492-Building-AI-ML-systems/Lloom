@@ -257,10 +257,10 @@ def test_upload_rechecks_project_after_parsing_when_project_was_deleted(dataset_
 
     original = project_routes.prepare_dataset_batch
 
-    async def delete_after_precheck(files):
+    async def delete_after_precheck(files, limits):
         with transaction(path, immediate=True) as db:
             delete_project_records(db, "p1")
-        return await original(files)
+        return await original(files, limits)
 
     monkeypatch.setattr(project_routes, "prepare_dataset_batch", delete_after_precheck)
     response = upload(client, "p1", [("late.csv", CSV, "text/csv")])

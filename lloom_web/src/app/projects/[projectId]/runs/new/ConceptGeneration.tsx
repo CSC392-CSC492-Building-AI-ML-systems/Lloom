@@ -1,17 +1,19 @@
 import { Info, SlidersHorizontal } from "lucide-react";
 import { synthesisRoundOptions } from "./run-configuration";
-import type { ConfigurationErrors, RunConfiguration } from "./run-configuration";
+import type { AnalysisLimits, ConfigurationErrors, RunConfiguration } from "./run-configuration";
 
 type ConceptGenerationProps = {
     configuration: RunConfiguration;
     errors: ConfigurationErrors;
     onChange: (patch: Partial<RunConfiguration>) => void;
+    limits?: AnalysisLimits;
 };
 
 export default function ConceptGeneration({
     configuration,
     errors,
     onChange,
+    limits,
 }: ConceptGenerationProps) {
     return (
         <section
@@ -36,7 +38,8 @@ export default function ConceptGeneration({
                         <input
                             id="targetConcepts"
                             type="number"
-                            min={1}
+                            min={limits?.targetConceptsMin ?? 1}
+                            max={limits?.targetConceptsMax}
                             step={1}
                             required
                             value={configuration.targetConcepts}
@@ -60,6 +63,7 @@ export default function ConceptGeneration({
                     </label>
                     <input
                         id="seedPhrase"
+                        maxLength={limits?.seedPhraseChars}
                         value={configuration.seedPhrase}
                         onChange={(event) => onChange({ seedPhrase: event.target.value })}
                         placeholder="e.g. customer satisfaction, product usability"
