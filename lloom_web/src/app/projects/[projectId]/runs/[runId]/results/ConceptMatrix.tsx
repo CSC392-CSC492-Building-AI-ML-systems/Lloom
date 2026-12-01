@@ -10,16 +10,14 @@ export default function ConceptMatrix({
     groupingId,
     onGroupingChange,
     getConceptHref,
-    onConcept,
-    onCell,
+    getOutlierHref,
 }: {
     results: RunResults;
     rows: ConceptCounts[];
     groupingId: string;
     onGroupingChange: (id: string) => void;
     getConceptHref: (row: ConceptCounts, slice?: DatasetSlice) => string;
-    onConcept: (row: ConceptCounts) => void;
-    onCell: (row: ConceptCounts, slice: DatasetSlice, count: number) => void;
+    getOutlierHref: (slice: DatasetSlice) => string;
 }) {
     const grouping =
         groupingId === "all" ? undefined : results.groupings.find((item) => item.id === groupingId);
@@ -130,13 +128,13 @@ export default function ConceptMatrix({
                                             {row.name}
                                         </Link>
                                     ) : (
-                                        <button
-                                            type="button"
-                                            onClick={() => onConcept(row)}
-                                            className="min-h-11 rounded text-left text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary"
+                                        <Link
+                                            prefetch={false}
+                                            href={getOutlierHref(allDocumentsSlice)}
+                                            className="inline-flex min-h-11 items-center rounded text-left text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary"
                                         >
                                             {row.name}
-                                        </button>
+                                        </Link>
                                     )}
                                 </th>
                                 {slices.map((slice, column) => {
@@ -181,11 +179,11 @@ export default function ConceptMatrix({
                                                     </svg>
                                                 </Link>
                                             ) : (
-                                                <button
-                                                    type="button"
+                                                <Link
+                                                    prefetch={false}
+                                                    href={getOutlierHref(slice)}
                                                     aria-label={`Outlier, ${slice.label}: ${count} documents`}
                                                     title={`${count} documents`}
-                                                    onClick={() => onCell(row, slice, count)}
                                                     className="inline-flex min-h-16 min-w-16 items-center justify-center rounded focus-visible:outline-2 focus-visible:outline-primary"
                                                 >
                                                     {" "}
@@ -212,7 +210,7 @@ export default function ConceptMatrix({
                                                             </text>
                                                         )}
                                                     </svg>
-                                                </button>
+                                                </Link>
                                             )}
                                         </td>
                                     );
@@ -227,7 +225,7 @@ export default function ConceptMatrix({
             </p>
             <p className="mt-5 text-[13px] text-content-secondary">
                 Select a concept name or bar for details. Select a bubble for matching documents.
-                Document Details opens from Concept Details. Outlier Details is not implemented.
+                Outlier links show qualifying documents; open a document for its details.
             </p>
         </section>
     );

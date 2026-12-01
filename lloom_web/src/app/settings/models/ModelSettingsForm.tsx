@@ -2,7 +2,7 @@
 
 import { CircleCheck, CircleX, Eye, EyeOff, LoaderCircle } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { FormEvent, KeyboardEvent } from "react";
+import type { FormEvent } from "react";
 import { modelOptions } from "@/fixtures/models";
 import { blankKeyError, isModelMetadata, safeSettingsMessage } from "@/lib/api/settings-contract";
 import type { ModelMetadata } from "@/lib/api/settings-contract";
@@ -29,7 +29,6 @@ async function request(path: string, init: RequestInit, controller: AbortControl
 }
 
 export default function ModelSettingsForm() {
-    const [activeTab, setActiveTab] = useState<"provider" | "advanced">("provider");
     const [metadata, setMetadata] = useState<ModelMetadata | null>(null);
     const [model, setModel] = useState("default");
     const [apiKey, setApiKey] = useState("");
@@ -50,8 +49,6 @@ export default function ModelSettingsForm() {
         model === metadata.model &&
         !modelOptions.some((option) => option.value === model);
     const dirty = !!metadata && (replaceDeveloper || model !== metadata.model || !!apiKey.trim());
-    const providerTab = useRef<HTMLButtonElement>(null);
-    const advancedTab = useRef<HTMLButtonElement>(null);
     const providerControl = useRef<HTMLSelectElement>(null);
     const modelControl = useRef<HTMLSelectElement>(null);
     const keyControl = useRef<HTMLInputElement>(null);
@@ -190,31 +187,12 @@ export default function ModelSettingsForm() {
         void submit("save");
     }
 
-    function changeTab(tab: "provider" | "advanced") {
-        setActiveTab(tab);
-    }
-
     function restoreEffectiveConfiguration() {
         resetFeedback();
         setReplaceDeveloper(false);
         setModel(metadata?.model ?? "default");
         setApiKey("");
         setShowKey(false);
-    }
-
-    function tabKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
-        if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-        event.preventDefault();
-        const next =
-            event.key === "Home"
-                ? "provider"
-                : event.key === "End"
-                  ? "advanced"
-                  : activeTab === "provider"
-                    ? "advanced"
-                    : "provider";
-        changeTab(next);
-        (next === "provider" ? providerTab : advancedTab).current?.focus();
     }
 
     return (
@@ -228,47 +206,7 @@ export default function ModelSettingsForm() {
             <p className="mt-1.5 text-[15px] text-content-secondary">
                 Configure the language model used by LLooM.
             </p>
-            <div
-                role="tablist"
-                aria-label="Model configuration categories"
-                className="mt-4 flex gap-6 border-t border-outline pt-4"
-            >
-                <button
-                    ref={providerTab}
-                    id="provider-tab"
-                    role="tab"
-                    type="button"
-                    aria-selected={activeTab === "provider"}
-                    aria-controls="provider-panel"
-                    tabIndex={activeTab === "provider" ? 0 : -1}
-                    onKeyDown={tabKeyDown}
-                    onClick={() => changeTab("provider")}
-                    className={`border-b-2 pb-2 text-base font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary  ${activeTab === "provider" ? "border-primary text-primary" : "border-transparent text-content-secondary"}`}
-                >
-                    LLM Provider
-                </button>
-                <button
-                    ref={advancedTab}
-                    id="advanced-tab"
-                    role="tab"
-                    type="button"
-                    aria-selected={activeTab === "advanced"}
-                    aria-controls="advanced-panel"
-                    tabIndex={activeTab === "advanced" ? 0 : -1}
-                    onKeyDown={tabKeyDown}
-                    onClick={() => changeTab("advanced")}
-                    className={`border-b-2 pb-2 text-base font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary  ${activeTab === "advanced" ? "border-primary text-primary" : "border-transparent text-content-secondary"}`}
-                >
-                    Advanced
-                </button>
-            </div>
-            <div
-                id="provider-panel"
-                role="tabpanel"
-                aria-labelledby="provider-tab"
-                hidden={activeTab !== "provider"}
-                className="pt-4"
-            >
+            <div id="provider-panel" className="mt-4 border-t border-outline pt-4">
                 <form noValidate onSubmit={save}>
                     <p role="status" className="mb-3 text-sm text-content-secondary">
                         {pending === "load"
@@ -526,17 +464,6 @@ export default function ModelSettingsForm() {
                         {saveNotice || (dirty ? "Unsaved changes." : "")}
                     </p>
                 </form>
-            </div>
-            <div
-                id="advanced-panel"
-                role="tabpanel"
-                aria-labelledby="advanced-tab"
-                hidden={activeTab !== "advanced"}
-                tabIndex={0}
-                className="mt-6 rounded-lg bg-surface-subtle p-4 text-content-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-            >
-                <h3 className="font-medium text-content">Advanced settings</h3>
-                <p className="mt-2 text-sm">Advanced settings are not implemented yet.</p>
             </div>
         </section>
     );

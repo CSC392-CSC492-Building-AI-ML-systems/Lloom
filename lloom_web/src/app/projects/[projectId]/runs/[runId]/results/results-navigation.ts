@@ -24,6 +24,10 @@ export function conceptHref(
     const query = new URLSearchParams({ groupBy: groupingId, slice: sliceId, view: "matches" });
     return `/projects/${encodeURIComponent(projectId)}/runs/${encodeURIComponent(runId)}/results/concepts/${encodeURIComponent(conceptId)}?${query}`;
 }
+export function outlierHref(projectId: string, runId: string, groupingId: string, sliceId = "all") {
+    const query = new URLSearchParams({ groupBy: groupingId, slice: sliceId, outliers: "1" });
+    return `/projects/${encodeURIComponent(projectId)}/runs/${encodeURIComponent(runId)}/results?${query}`;
+}
 
 export function readResultQuery(
     search: Pick<URLSearchParams, "getAll" | "get">,

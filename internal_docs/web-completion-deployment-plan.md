@@ -1,8 +1,8 @@
 # LLooM Web: Application Completion and Deployment Plan
 
-Baseline refreshed for W7 on Nov 30, 2026. `origin/develop` is `3e9ba64aa322f6f5510794bcb00d99681a7657bf`; W6 Run Settings is merged as PR #71. W1-W6 and F1-F6 are integrated. W7 work is on `feature/account-settings`, created from that develop baseline. Git ownership protections were handled with command-scoped safe-directory settings; global Git configuration was not changed.
+Baseline refreshed for W8 on Nov 30, 2026. `develop` and `origin/develop` are synchronized at `82b0c6919782e93f0676454e4023f21f7679696b`. W7 Account Settings is merged as PR #72, including its test correction to scope the stale session cookie to the test host. W8 work is on `feature/ui-completion`, created from that baseline. Git ownership protections were handled with command-scoped safe-directory settings; global Git configuration was not changed.
 
-This document records the approved plan and implementation status. W1-W6 and F1-F6 are merged. W7 is in progress. Public deployment remains prohibited until essential W9 safeguards are complete.
+This document records the approved plan and implementation status. W1-W7 and F1-F6 are merged. W8 UI implementation is complete on `feature/ui-completion`; dashboard, project search, and settings layout manual acceptance passed, while results manual acceptance is deferred to W10 end-to-end testing. W8 PR merge is pending. W9 production safeguards and W10 deployment have not started. Public deployment remains prohibited until essential W9 safeguards are complete.
 
 ## 1. Verified baseline
 
@@ -16,7 +16,7 @@ This document records the approved plan and implementation status. W1-W6 and F1-
 - Model settings support OpenAI through the UI/backend; local Ollama/developer provider support exists and is documented in `lloom_api/LOCAL_MODELS.md`. Hosted users never fall back to operator credentials or local developer configuration.
 - `internal_docs/web-architecture.md` documents API shapes, fixture resolution, results and exports. `internal_docs/testing.md` documents offline testing.
 - Fixture examples are explicit: project IDs `1`, `2`, `3`, `fixture-project`, fixture workspace and simulated runs/results. Backend failures do not fall back to fixtures. Preserve that boundary; production must gate fixtures from real account mutations.
-- Remaining out-of-scope/incomplete areas include Help/Documentation/About navigation, Advanced Model Settings, Outlier Details, and project import. Do not remove analysis CSV/JSON exports or automatic concept review/selection.
+- W8 completes Help/About navigation and Outlier Details, removes the unsupported Advanced Model Settings tab and project import controls, and adds client-side dashboard search. Do not remove analysis CSV/JSON exports or automatic concept review/selection.
 
 ### 1.2 F1-F6 integration status
 
@@ -115,20 +115,22 @@ Effort: S (small), M (medium), L (large). Branch suggestions are illustrative; i
 - **Deletion limitation:** Removing a run deletes it from the live SQLite database but does not guarantee forensic erasure from freed SQLite pages, WAL files, filesystem snapshots, or historical backups.
 - **PR/effort:** `feature/run-settings`; merged as PR #71.
 
-### Phase 7 — W7 Account Settings (PR merge pending)
+### Phase 7 — W7 Account Settings (merged, PR #72)
 
-- **Status:** implementation and manual acceptance are complete; PR merge is pending.
+- **Status:** implemented and manually accepted; merged as PR #72. The follow-up CI correction scopes the stale session cookie to the test host.
 - **UI:** authenticated account information, logout, user-specific model/provider state, explicit credential removal, and account deletion with clear consequences and typed confirmation.
 - **Backend:** owner-scoped credential removal; transactional deletion of owned resources; active-work protection; session revocation and cookie clearing. No key or encryption secret is returned.
 - **Verification:** focused and full test results are recorded in the implementation report; isolated Docker smoke and manual acceptance passed.
 - **PR/effort:** `feature/account-settings`; M.
 
-### Phase 8 — W8 Navigation and scope cleanup
+### Phase 8 — W8 UI Completion (implementation complete; partial manual acceptance; PR merge pending)
 
 - **Audit/action:** centre API & Model Settings to match Account Settings. Standardize settings-page layout, maximum content width, header alignment, and spacing. Remove the redundant Open Project button and Import Project (project import/export is out of scope). Implement dashboard search by project name and description using existing project summaries. Remove the Advanced Model Settings placeholder. Complete Help/About navigation. Audit remaining non-functional controls and placeholders. Preserve automatic pipeline review/selection and result CSV/JSON.
-- **Fixtures:** retain explicit fixture demos for development/testing; production must not authenticate through fixture identities or expose fabricated content as real user data. Prefer build/runtime gate plus backend auth on all real data routes.
-- **Tests/acceptance:** every control navigates or operates truthfully; fixture routes unavailable or clearly segregated in production; auth applies on direct URLs.
-- **Dependencies/PR:** auth routing settled; `ui-navigation-scope-cleanup`; S–M.
+- **Dashboard:** remove Open Project and Import Project, retain New Project, rename Recents to Projects, and filter existing summaries client-side by case-insensitive name/description without changing last-opened order. Desktop/mobile controls share one dashboard query; whitespace is empty; empty-project and no-match states differ. Fixture data stays on its existing explicit route and is never merged with authenticated project summaries.
+- **Settings:** use a shared centered max-width layout across Account, API & Model, Project and Run Settings. Remove the unsupported Advanced tab while retaining functional model controls.
+- **Results/navigation:** implement derived Outlier Details using existing results/selectors, excluding incomplete scores and preserving grouping/document URL state. Complete Help/About with task guidance and verified project/research links. Preserve backend-provided groupings, concept/document details and result CSV/JSON exports.
+- **Verification:** 63 frontend regression tests pass, including 6 W8 focused cases; lint, typecheck and format checks pass; production build passes. One isolated Compose smoke used a fresh named volume, local development auth, no provider calls, dashboard project creation/search/clear, responsive mobile search, Help Escape/focus restoration, fixture Outlier Details/grouping/document navigation. Manual acceptance passed for dashboard, project search and settings layouts. Results were not manually verified because no completed analysis was available; defer this check to W10 end-to-end acceptance. `git diff --check` passed. The existing development DB is untouched.
+- **Dependencies/PR:** auth routing settled; implementation is ready on `feature/ui-completion`; PR merge pending. W10 owns manual results verification. S–M.
 
 ### Phase 9 — W9 safeguards and hardening
 
@@ -142,6 +144,7 @@ Effort: S (small), M (medium), L (large). Branch suggestions are illustrative; i
 ### Phase 10 — W10 acceptance and deployment
 
 - **Steps:** production clean DB initialization/migrations; DNS, Caddy HTTPS, Google production OAuth callback; persistence and backup restore; restart/recovery; two-account isolation; project/dataset/run lifecycle; complete authenticated analysis; CSV/JSON exports; resource/performance measurements; final docs and reproducible demonstration.
+- **Deferred UI acceptance:** manually verify completed-analysis results, concept/document navigation, Outlier Details classification and grouping context, and CSV/JSON exports using the authenticated end-to-end workflow. W8 results were not manually accepted because no completed analysis was available; automated tests and the isolated Docker smoke provide interim coverage.
 - **Provider calls:** one bounded real-provider smoke test only after explicit spending approval and budget; no paid CI calls.
 - **Coordination:** F1-F6 are integrated; run the complete regression suite at final acceptance and verify notebook compatibility and research deliverables.
 - **Acceptance:** HTTPS, private FastAPI, persistent/restore-tested data, no cross-account access, no operator-key use, completed workflow, exports, restart safety and VPS capacity demonstrated.
@@ -149,9 +152,9 @@ Effort: S (small), M (medium), L (large). Branch suggestions are illustrative; i
 
 ## 4. Priorities, risks and unresolved decisions
 
-1. W1-W7 and F1-F6 are implemented; W7 manual acceptance is complete and PR merge is pending.
-2. After W7 merges, proceed with W8 navigation/scope cleanup and W9 safeguards before W10 acceptance.
-3. Keep W7 isolated from W8-W10 and do not publish or deploy as part of this phase.
+1. W1-W7 and F1-F6 are merged; W7 manual acceptance is complete.
+2. W8 UI implementation is complete; dashboard/search/settings manual acceptance passed, results manual verification is deferred to W10, and PR merge is pending.
+3. Keep W8 isolated from W9-W10; do not merge its PR before review. Plan W9 safeguards before W10 acceptance.
 4. Enforce W9 essential limits throughout; complete W10 only after F1–F6 and research deliverables are ready.
 
 W7 implementation decisions: use the existing session/CSRF boundary and SQLite schema; do not restore deleted resources on Google re-registration; retain the existing backup and forensic-erasure limitations.
@@ -160,4 +163,10 @@ Major risks are SQLite write contention under concurrent jobs, in-process work l
 
 ## 5. W7 baseline and completion
 
-W7 started from the verified W6 merge at `3e9ba64`; the branch was created from refreshed `develop`. Implementation and manual acceptance are complete on `feature/account-settings`; PR merge is pending. Tests used isolated temporary databases and mocked providers. The existing development database was not modified.
+W7 started from the verified W6 merge at `3e9ba64`; implementation and manual acceptance completed on `feature/account-settings` and merged as PR #72 (`82b0c69`). The follow-up test correction scopes a stale session cookie to its test host. Tests used isolated temporary databases and mocked providers. The existing development database was not modified.
+
+## 6. W8 baseline and implementation
+
+W8 started from synchronized `develop` / `origin/develop` at `82b0c69`, which includes W7 PR #72 and the CI test correction. Implementation is complete on `feature/ui-completion`; dashboard, project search and settings layout manual acceptance passed. Results were not manually verified because no completed analysis was available; W10 end-to-end acceptance will cover results and exports. W8 PR merge is pending. The implementation removes Open Project, Import Project and the Advanced Model Settings tab; centers the four settings pages; adds shared, ordered, client-side dashboard search; completes Help/About and derived Outlier Details; and updates frontend/roadmap documentation. Analysis CSV/JSON exports, automatic concept review, backend grouping data and existing project/dataset/run/account operations remain available. Fixture and authenticated project data remain separate.
+
+Validation: `npm test` (63 passing), `npm run check` (lint, typecheck, Prettier check), `npm run build`, and `git diff --check` passed. One isolated `lloom-w8-smoke` Compose stack used a temporary named volume and was browser-checked without provider calls; the existing development database was untouched. W9 work and deployment have not started.
