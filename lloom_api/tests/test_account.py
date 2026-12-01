@@ -177,7 +177,7 @@ def test_same_google_subject_can_sign_in_again_only_as_a_fresh_account(account_c
     assert client.delete("/auth/account", headers={"Origin": ORIGIN}).status_code == 204
     # Simulate a late OAuth callback carrying the revoked browser cookie. Session
     # rotation must issue a new token tied only to the newly provisioned user ID.
-    client.cookies.set(SESSION_COOKIE, old_session)
+    client.cookies.set(SESSION_COOKIE, old_session, domain="testserver.local", path="/")
     started = client.get("/auth/development/start")
     login = client.post("/auth/development/session", json={"state": started.json()["state"]}, headers={"Origin": ORIGIN})
     assert login.status_code == 200
