@@ -48,8 +48,8 @@ python -m uvicorn app.main:app --app-dir lloom_api --host 127.0.0.1 --port 8000 
 
 This named, ignored database preserves projects across restarts. Choose another filename
 for a fresh demo; never delete a database to switch providers. Start the
-[frontend](../lloom_web/README.md#setup), open `/settings/models`, enter/save your own API key,
-then Test Connection and follow the [UI walkthrough](../README.md#real-ui-walkthrough).
+[frontend](../lloom_web/README.md#local-development-without-docker), open `/settings/models`, enter/save your own API key,
+then Test Connection and follow the workflow described in the LLooM Web README.
 The key field stays empty on retrieval; credential status is metadata only.
 For the web application, model settings and API keys are user-specific. Keys are encrypted at
 rest with AES-256-GCM and are never returned to the browser. Google users must configure their
@@ -76,9 +76,9 @@ python -m pip install -e text_lloom -e "lloom_api[dev]"
 Google credentials and the independent OAuth transaction signing secret stay server-side.
 The optional local development sign-in is off unless explicitly enabled and cannot start in
 production. W3 scopes projects to their owner and encrypts each user's model credentials. Legacy
-projects remain unowned until explicitly adopted. Public deployment remains prohibited until
-W9 production safeguards land. See [deployment setup](../deploy/README.md#local-development-authentication-windows-cmd)
-for the local and Google OAuth configuration.
+projects remain unowned until explicitly adopted. W9 production safeguards are implemented;
+public launch still depends on host configuration and W10B live acceptance. See the
+[deployment guide](../deploy/README.md) for local and production OAuth configuration.
 
 The browser session and CSRF cookies are HttpOnly; Next.js forwards only those auth cookies to
 FastAPI. Every unsafe authenticated request also requires an exact `Origin` match and a
@@ -101,7 +101,8 @@ not stored.
   snapshot; changing settings does not alter that job. A retry uses the owner's then-current
   settings. Restart only for developer environment configuration changes.
 - `LLOOM_DB_PATH` defaults to `lloom_api/lloom.db`; relative overrides resolve from the working
-  directory. Prefer absolute paths. There is no settings-reset or draft-delete endpoint.
+  directory. Prefer absolute paths. There is no reset-to-default model-settings endpoint;
+  explicit run deletion, including draft deletion, is supported subject to lifecycle checks.
   Keep separate Ollama/OpenAI database paths and restart against the desired one; existing
   projects and credentials stay in their original database.
 - `.env` is not autoloaded. The root [.env.example](../.env.example) documents developer
@@ -146,8 +147,11 @@ Errors are sanitized before persistence and again during serialization, includin
 errors. Successful result content is preserved. [Security details](../internal_docs/web-architecture.md#security-boundary)
 cover categories, client ownership and custom logging limitations.
 
-Model credentials are encrypted at rest with the configured encryption key. Authentication and
-project ownership are implemented, but public-service abuse protections remain incomplete.
+Model credentials are encrypted at rest with the configured encryption key. Authentication,
+project ownership, account deletion, upload/resource bounds, and per-user/process-global rate
+limits are implemented. Public deployment still requires a configured host, HTTPS, Google OAuth,
+persistent storage, protected backups, and live acceptance; these limits do not provide spending
+quotas or guarantee prevention of all abuse.
 Historical database backups, WAL files, freed SQLite pages, and log archives are not scrubbed.
 Cancellation is cooperative; calls in flight when an attempt fails or is cancelled may incur
 unrecorded charges. Read [known limitations](../internal_docs/known-limitations.md), including

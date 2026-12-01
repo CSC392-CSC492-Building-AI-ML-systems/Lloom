@@ -1,247 +1,216 @@
-# Docker deployment
+# LLooM Web deployment and operations
 
-This configuration supports isolated local development and deployment engineering. **Do not
-deploy this application publicly until essential W9 production safeguards are implemented.**
-W3 adds project ownership and per-user encrypted model settings; account deletion and other
-later-phase safeguards are still outstanding.
+This guide describes the supported single-instance Docker Compose deployment defined by [`compose.yaml`](../compose.yaml), [`Dockerfile.api`](../Dockerfile.api), [`Dockerfile.web`](../Dockerfile.web), and [`Caddyfile`](Caddyfile). It is intended for the developer responsible for W10B deployment. No hosting provider is selected here.
 
-## Local Windows CMD
+## Supported architecture
 
-From the repository root, copy the template only if `.env` does not already exist. Edit `.env`
-to configure Google OAuth locally, or set `LLM_DEV_AUTH_BYPASS=true` to use the local account.
-Docker Compose loads this ignored file automatically; keep its values across restarts.
-
-```cmd
-if not exist .env copy .env.example .env
+```text
+Internet → Caddy (80/443, HTTPS) → Next.js web (3000) → FastAPI API (8000) → SQLite on /data
 ```
 
-Open http://127.0.0.1:3000. Only the frontend is published to localhost. FastAPI is available
-to the frontend on the private Compose network and has no host-published port. The isolated
-named volume `lloom_lloom_data` contains the database; this workflow does not mount the local
-development database. Set up the explicit local session below to sign in without Google.
-Analysis execution still requires a configured model; use offline fixtures for automated
-execution tests.
+Caddy is the only service publishing host ports. Web and API communicate over the private internal Compose network. FastAPI also joins a separate outbound bridge network to contact Google OAuth and the configured model provider. The API has no public host port. The API runs one Uvicorn process with one in-process analysis worker; this is a single-instance design, not a multi-replica deployment. SQLite serializes writes and the job queue is in memory. An API restart marks interrupted jobs Failed; jobs do not resume automatically.
 
-FastAPI has no published host port. It shares the internal-only network with Next.js and has
-its own outbound bridge network so it can initiate Google OIDC and configured model-provider
-requests. Next.js and Caddy do not share that outbound-only network.
+SQLite is the persistent application store. The named `lloom_data` volume is mounted at `/data`, where Compose sets `LLOOM_DB_PATH=/data/lloom.db`. Uploaded CSV/JSON bytes and serialized analysis sessions are in the database. Caddy certificate/config state is in `caddy_data` and `caddy_config`. Preserve all three named volumes when updating or restarting.
 
-### Persistent local authentication and encryption settings (Windows CMD)
+## Host and sizing
 
-The local auth bypass is disabled by default. In the root `.env`, set
-`LLM_DEV_AUTH_BYPASS=true` only when you want the local development identity. For Google login,
-instead fill `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and
-`GOOGLE_REDIRECT_URI=http://localhost:3000/api/auth/google/callback`; register that redirect URI
-and `http://localhost:3000` as the authorized origin in Google Cloud. Keep these values in the
-ignored `.env`, not in frontend variables or committed files.
+Use a Linux host with Docker Engine and the Docker Compose v2 plugin, a stable public IP, and a DNS name you control. Permit inbound TCP 80 and 443 (and UDP 443 for HTTP/3 if desired) plus restricted administrative SSH. Allow outbound connections for image retrieval, certificate issuance/renewal, Google OAuth, and configured model APIs.
 
-Generate each server secret once and append it to `.env` only if that variable is not already
-present. Keep the same values for every restart and for database restore:
+W9's provisional starting allocations are **2 vCPU / 2 GiB RAM minimum** and **4 vCPU / 4 GiB RAM comfortable**. These are planning recommendations, not guarantees. W9 sampled API process RSS around 505 MiB idle, 627 MiB during a 1,000-row upload, and peaks of 732 MiB and 793 MiB in mocked-provider 100-row and 1,000-row analyses. Process RSS is not total deployment memory; the web process, Caddy, OS, buffers and concurrent activity need additional memory. The 1,000-row mocked analysis took about 15.2 seconds locally under a 2-vCPU cap; it excludes real provider latency, network time, and provider resource use.
 
-```cmd
-for /f %i in ('python -c "import secrets; print(secrets.token_urlsafe(48))"') do @echo OAUTH_TRANSACTION_SECRET=%i>>.env
-for /f %i in ('python -c "import secrets,base64; print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode().rstrip('='))"') do @echo MODEL_CREDENTIAL_ENCRYPTION_KEY=%i>>.env
+The API Docker image's displayed cumulative size changed from 1.92 GB to 1.48 GB. Those rounded cumulative layer sizes are not compressed registry transfer sizes or unique disk use. The 1,000-document / 5,000-score results response was about 1.03 MB (1,033,479 bytes) and took 266 ms locally. That is a single measured response, not a maximum-size guarantee; no cap was added for serialized result response size. Maximum configured workloads, near-limit uploads, concurrent analysis load, multi-instance behavior, and real provider consumption remain unbenchmarked. Reassess on the selected host before setting final capacity. Render is one possible host, not a requirement; this application is not retrofitted for a provider-specific platform.
+
+Persistent storage is preferred. Ephemeral storage is acceptable only for a disposable demonstration: replacing/restarting the instance may lose the database, projects, uploads, accounts, results, and encrypted credentials. It is not an acceptable production backup strategy.
+
+## Prepare a production host
+
+Clone the repository, then check out the approved deployment commit or release selected by the deployment owner. W10A does not select a host or release. Once this documentation branch is reviewed and merged, `develop` can be used as the source branch if that is the approved deployment point:
+
+```sh
+git clone https://github.com/CSC392-CSC492-Building-AI-ML-systems/Lloom.git lloom
+cd lloom
+git checkout develop
+git pull --ff-only origin develop
 ```
 
-`OAUTH_TRANSACTION_SECRET` signs short-lived OAuth transaction cookies; retaining it avoids
-configuration drift across local restarts. `MODEL_CREDENTIAL_ENCRYPTION_KEY` must remain stable
-for the database; losing it makes saved provider credentials undecryptable. Do not regenerate
-either for an existing setup. The encryption key stays outside SQLite, Next.js, image build
-arguments, and committed files. Local environment/Ollama fallback is restricted to the
-explicitly enabled development account; Google-authenticated users must configure their own key.
+Point the domain's A/AAAA record to the host. Ensure external DNS resolves before starting Caddy. Copy the example and restrict permissions:
 
-Start and stop the localhost-only stack with:
-
-```cmd
-docker compose -f compose.yaml -f compose.local.yaml up --build -d
-docker compose -f compose.yaml -f compose.local.yaml ps
-docker compose -f compose.yaml -f compose.local.yaml down
+```sh
+cp .env.production.example .env.production
+chmod 600 .env.production
 ```
 
-Open `http://localhost:3000` and choose **Continue with local development account**. The local
-user is stored through the same hashed, seven-day SQLite session mechanism and Origin/CSRF
-checks as a Google login. To disable it, set `LLM_DEV_AUTH_BYPASS=false` in `.env` and restart:
+Edit `.env.production`. Set `SITE_ADDRESS` to the public DNS name, `ACME_EMAIL` to a monitored address, and `APP_ORIGIN` to `https://<your-domain>`. Do not include a trailing slash in `APP_ORIGIN`.
 
-```cmd
-docker compose -f compose.yaml -f compose.local.yaml down
-docker compose -f compose.yaml -f compose.local.yaml up -d
+### Required production values
+
+- `SITE_ADDRESS`: public DNS name served by Caddy.
+- `ACME_EMAIL`: certificate account contact used by Caddy.
+- `APP_ORIGIN`: public HTTPS origin, for example `https://lloom.example.org`.
+- `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`: server-side OAuth web-client credentials.
+- `GOOGLE_REDIRECT_URI`: exactly `https://<your-domain>/api/auth/google/callback`.
+- `OAUTH_TRANSACTION_SECRET`: high-entropy secret used to sign short-lived OAuth transaction cookies.
+- `MODEL_CREDENTIAL_ENCRYPTION_KEY`: stable 32-byte base64url key used to encrypt model credentials saved by users.
+- `SESSION_COOKIE_SECURE=true`, `APP_ENV=production`, and `LLM_DEV_AUTH_BYPASS=false`.
+
+The production example includes the required settings and all W9 limit defaults. Compose supplies defaults for the `LLOOM_*` values, so changing them is optional. Keep Caddy's request body limit (`LLOOM_MAX_REQUEST_BODY_BYTES`) aligned with the API value. Do not expose secrets through `NEXT_PUBLIC_*`, frontend variables, source control, image build arguments, or logs.
+
+Generate the two independent secrets once using Python (installed on the deployment host):
+
+```sh
+python3 -c 'import secrets; print(secrets.token_urlsafe(48))'
+python3 -c 'import secrets,base64; print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode().rstrip("="))'
 ```
 
-Do not set `APP_ENV=production` with the development flag; API startup rejects that
-configuration. In non-Docker development, use separate CMD windows, set these variables for
-the API process, and set `APP_ENV=development`, `APP_ORIGIN=http://localhost:3000`, and
-`SESSION_COOKIE_SECURE=false`. Start FastAPI with access logging disabled and run the existing
-Next.js command `npm run dev` in `lloom_web`.
+Put the first value in `OAUTH_TRANSACTION_SECRET` and the second in `MODEL_CREDENTIAL_ENCRYPTION_KEY`. Store a protected copy of the encryption key separately from the database backup. Do not regenerate it for an existing database: saved credentials cannot be decrypted with a replacement key. If the key is lost, credentials must be re-entered. Replacing the key alone is not key rotation.
 
-### Google OAuth configuration (local or production)
+### Google OAuth and HTTPS
 
-In Google Cloud Console, create an OAuth client of type **Web application**. Add the JavaScript
-origin `http://localhost:3000` for local use and/or `https://YOUR_HOST` for production. Add the
-authorized redirect URI `http://localhost:3000/api/auth/google/callback` locally and
-`https://YOUR_HOST/api/auth/google/callback` in production. The callback is the public Next.js
-BFF URL; FastAPI completes the code exchange using the same redirect URI. Set the resulting
-values in the root `.env` for local Compose, never in Next.js public variables. The template
-already contains the local origin/redirect fields; fill the Google client ID and secret there.
+In Google Cloud Console, create an OAuth client of type **Web application**. Add the authorized JavaScript origin:
 
-For production, use `.env.production` (ignored by Git), set `APP_ENV=production`, HTTPS
-`APP_ORIGIN` and redirect URI, `SESSION_COOKIE_SECURE=true`, `LLM_DEV_AUTH_BYPASS=false`, and
-independent random Google and OAuth transaction secrets. Set `MODEL_CREDENTIAL_ENCRYPTION_KEY`
-once using the generated 32-byte base64url value and retain it in protected host secret storage.
-The API receives it at runtime only; never put it in the Next.js service or image. Keep
-`.env.production` readable only by the deployment operator. Restart API and web after changing
-environment variables. The
-API validates production settings during startup and rejects an insecure cookie, HTTP origin,
-missing/short transaction secret, or enabled development login. Never place either secret in a
-`NEXT_PUBLIC_*` variable or frontend image build argument.
-
-The matching encryption key is required to restore encrypted model settings. Missing, malformed,
-or incorrect keys fail closed when encrypted credentials exist. Preserve the key separately from
-database backups. Future rotation must decrypt and re-encrypt each credential in a maintenance
-migration; replacing the key alone is not rotation.
-
-Stop without deleting data:
-
-```cmd
-docker compose -f compose.yaml -f compose.local.yaml down
+```text
+https://<your-domain>
 ```
 
-To deliberately remove this isolated local Docker data after review (destructive):
+Add this exact authorized redirect URI:
 
-```cmd
-docker compose -f compose.yaml -f compose.local.yaml down -v
+```text
+https://<your-domain>/api/auth/google/callback
 ```
 
-## Production configuration (not yet safe for public launch)
+The callback is served by the Next.js same-origin route, which completes the server-side exchange with FastAPI. Register no localhost origin for production unless separately needed for local development. Store the client secret only in `.env.production` or a protected secret manager. Caddy obtains and renews HTTPS certificates automatically when DNS and ports are correct; its state is persisted in `caddy_data` and `caddy_config`.
 
-Build/run on a single VPS after authentication and safeguards land. Point DNS at the VPS, copy
-`.env.production.example` to an ignored `.env.production`, and set `SITE_ADDRESS` and
-`ACME_EMAIL`. Restrict host firewall ingress to TCP 80/443 and administrative SSH. Start:
+## Start, inspect, and stop
 
-```cmd
+The first start builds both production images and starts the `production` profile, which includes Caddy:
+
+```sh
 docker compose --env-file .env.production --profile production up --build -d
+docker compose --env-file .env.production --profile production ps
 ```
 
-Caddy obtains/renews HTTPS certificates and persists ACME state in `caddy_data`; config state
-is persisted in `caddy_config`. The API is not published on a host port. Production requires
-runtime secrets and further auth/credential policy not supplied by W1; do not expose the site
-until those controls are implemented.
+Check API liveness and readiness through the service network:
 
-## Database migrations
-
-The API applies ordered migrations during startup using SQLite `PRAGMA user_version`. Migration
-1 adopts the existing schema idempotently and does not reset rows; migration 2 adds users,
-hashed sessions, CSRF hashes, and short-lived OAuth transaction records. Migration 3 adds
-nullable project ownership, same-project run/dataset integrity triggers, and per-user encrypted
-model settings. Existing projects remain unowned and inaccessible until explicitly adopted.
-Unsupported newer versions and inconsistent legacy project/dataset/run relationships fail
-startup without rewriting those resources.
-Production should initialize a clean volume. Local development databases
-are preserved and are never mounted by Compose. The initial migration mechanism deliberately
-uses SQLite/Python only; add each future schema change as a new numbered migration.
-
-Run migration tests from the repo root in the Python environment:
-
-```cmd
-set "PYTHONPATH=%CD%\lloom_api"
-python -m pytest -q lloom_api\tests\test_migrations_backup.py
+```sh
+docker compose --env-file .env.production --profile production exec -T api python -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8000/health').read().decode()); print(urllib.request.urlopen('http://127.0.0.1:8000/ready').read().decode())"
 ```
 
-## Backup and restore (Windows CMD)
+`/health` reports process liveness. `/ready` also verifies that the configured SQLite database can be queried. Compose waits for API readiness before starting web and for web health before starting Caddy. API cold start was about 45 seconds in W9's Docker Desktop sample; allow for the configured 90-second API healthcheck start period. This is an observation, not a startup guarantee.
 
-Online backup, using Python SQLite's backup API against the live database:
+View logs and follow service startup:
+
+```sh
+docker compose --env-file .env.production --profile production logs --tail=200 api web caddy
+docker compose --env-file .env.production --profile production logs -f api
+```
+
+Stop services while preserving volumes:
+
+```sh
+docker compose --env-file .env.production --profile production down
+```
+
+Do not use `down -v` on a deployment with data. To restart services, use `docker compose ... restart` with the same env file/profile. After changing environment values, recreate services with `up -d`; Compose does not apply changed environment to already-running containers without recreation.
+
+## Updates
+
+Before an update, take and verify a database backup and preserve the encryption key. Review release notes for schema changes. From the repository checkout:
+
+```sh
+git fetch origin
+git checkout <approved-release-or-branch>
+git pull --ff-only
+docker compose --env-file .env.production --profile production up --build -d
+docker compose --env-file .env.production --profile production ps
+```
+
+The API initializes SQLite and applies ordered migrations at startup using `PRAGMA user_version`; current schema version is 3. The migrations do not reset data. Existing projects created before ownership support remain unowned and inaccessible until explicitly adopted with the local administrative CLI. Do not attempt a schema reset or delete the volume to fix migration errors. Back up first and use the documented migration/adoption procedure. Future schema changes must be added as numbered migrations.
+
+## Persistent data, backup, and restore
+
+The database lives in the `lloom_data` Docker volume at `/data/lloom.db`. Use SQLite's online backup API; do not copy a live SQLite file directly from its volume. Backups contain personal data, uploaded text, serialized results, and encrypted provider credentials. Encrypt backup storage and restrict access. The encryption key is not included in a database backup and must be preserved separately. Deleted data may remain in backups, WAL files, snapshots, or freed SQLite pages.
+
+### Linux backup
+
+Run from the repository root with the production env file/profile:
+
+```sh
+backup_name="lloom-backup-$(date -u +%Y%m%dT%H%M%SZ).sqlite"
+docker compose --env-file .env.production --profile production exec -T api python -c "import sqlite3; src=sqlite3.connect('/data/lloom.db'); dst=sqlite3.connect('/data/${backup_name}'); src.backup(dst); dst.close(); src.close()"
+docker compose --env-file .env.production --profile production cp "api:/data/${backup_name}" "./${backup_name}"
+```
+
+Move the backup to encrypted, access-controlled storage and verify it before relying on it. Do not put backups in a public web directory.
+
+### Windows CMD backup
+
+From the repository root, the supplied helper uses the default Compose project. Ensure it targets the intended deployment, then run:
 
 ```cmd
 call deploy\backup.cmd lloom-backup.sqlite
 docker compose cp api:/data/lloom-backup.sqlite .\lloom-backup.sqlite
 ```
 
-For local stack, use the same `-f compose.yaml -f compose.local.yaml` arguments on both Docker
-commands (the helper currently targets the default Compose project; set `COMPOSE_FILE` to the
-two filenames before invoking it if required). Keep backup files encrypted and access
-restricted: they contain uploaded documents, serialized analysis sessions, user profile data,
-and encrypted model credentials. Store the matching encryption key separately. Historical
-backups, WAL files, and previously freed SQLite pages may still contain legacy plaintext
-credentials from before migration 3; migration does not erase every historical copy.
+For a non-default Compose project, set `COMPOSE_PROJECT_NAME` consistently in the same CMD window before both commands. The helper script targets the running `api` service; do not run it against a different development stack by mistake.
 
-Restore a verified backup while services are stopped:
+### Restore
 
-```cmd
-docker compose stop web api
-docker compose cp .\lloom-backup.sqlite api:/data/restore.sqlite
-docker compose run --rm --no-deps --entrypoint python api -c "import sqlite3; s=sqlite3.connect('/data/restore.sqlite'); d=sqlite3.connect('/data/lloom.db'); s.backup(d); d.close(); s.close()"
-docker compose start api web
+Restore only a verified backup, with the matching encryption key configured, and while the services are stopped. Preserve a copy of the current database first. Linux/macOS, from the repository root:
+
+```sh
+docker compose --env-file .env.production --profile production stop web api
+docker compose --env-file .env.production --profile production cp ./lloom-backup.sqlite api:/data/restore.sqlite
+docker compose --env-file .env.production --profile production run --rm --no-deps --entrypoint python api -c "import sqlite3; src=sqlite3.connect('/data/restore.sqlite'); dst=sqlite3.connect('/data/lloom.db'); src.backup(dst); dst.close(); src.close()"
+docker compose --env-file .env.production --profile production start api web
 ```
 
-`deploy\restore.cmd` is a convenience wrapper for a default production Compose project. Never
-restore over a live database or use a development DB as a Docker source.
+The supplied `deploy/restore.cmd <backup-file>` performs the equivalent flow for the default Compose project. Verify `/ready`, sign in, inspect known projects/results, and confirm credential status. If encrypted credentials cannot be read, stop and check the exact encryption key; do not overwrite it with a newly generated value.
 
-## Local development remains supported
+## W9 resource and rate limits
 
-Continue using the existing root `.venv`, `python -m uvicorn app.main:app --app-dir lloom_api
---host 127.0.0.1 --port 8000 --no-access-log` and `npm run dev` workflow. Docker uses its own
-named DB volume and does not change existing development databases. Ollama remains a
-developer-configured option outside hosted deployment.
+Defaults are listed in [`.env.production.example`](../.env.production.example) and passed into FastAPI by Compose. The main configurable boundaries are:
 
-## Explicit legacy adoption (local administration only)
+| Environment variable | Default | Meaning |
+|---|---:|---|
+| `LLOOM_MAX_UPLOAD_FILE_BYTES` | 8 MiB | Maximum individual upload file |
+| `LLOOM_MAX_REQUEST_BODY_BYTES` | 20 MiB | Maximum request body; keep Caddy aligned |
+| `LLOOM_MAX_UPLOAD_FILES` | 5 | Files per upload request |
+| `LLOOM_MAX_DATASET_ROWS` / `LLOOM_MAX_DATASET_COLUMNS` | 10,000 / 50 | Parsed dataset shape |
+| `LLOOM_MAX_DOCUMENT_CHARS` / `LLOOM_MAX_DATASET_TEXT_BYTES` | 8,000 / 32 MiB | Per-document and aggregate selected text |
+| `LLOOM_MIN_TARGET_CONCEPTS` / `LLOOM_MAX_TARGET_CONCEPTS` | 1 / 20 | Draft target concepts |
+| `LLOOM_MAX_SEED_PHRASE_CHARS` / `LLOOM_MAX_NAME_CHARS` | 500 / 120 | Text field bounds |
+| `LLOOM_MAX_RATE_LIMIT_KEYS` | 10,000 | Tracked limiter keys per process |
+| `LLOOM_MAX_CONCURRENT_UPLOADS` / `LLOOM_MAX_CONCURRENT_DRAFTS` | 1 / 1 | Concurrent bounded work per API process |
 
-Migration 3 never assigns existing projects to any user automatically. Before adoption, stop
-writers and make and verify an online backup as described above. Set the matching encryption key
-in the shell. List users and unowned projects:
+Default sliding-window rate rules are 5 user / 30 global draft requests per 60 seconds; 3 / 12 run starts per 600 seconds; 3 / 30 model tests per 600 seconds; and 5 / 30 upload requests per 60 seconds. Each rule has `*_RATE_WINDOW_SECONDS`, `*_USER_RATE_LIMIT`, and `*_GLOBAL_RATE_LIMIT` environment settings, as listed in the production example. Inspect Compose and `lloom_api/app/limits.py` before changing values. Global limits and in-memory rate state are per API process; they are not shared across instances. Keep Caddy's request limit synchronized with the API body limit.
 
-```cmd
-set "MODEL_CREDENTIAL_ENCRYPTION_KEY=your-persistent-32-byte-base64url-key"
-set "PYTHONPATH=%CD%\lloom_api"
-python -m app.legacy_adoption --database lloom_api\lloom.db list
-```
+Admission permits at most one globally Running and one Pending job, with at most one Pending/Running job per user. This and the queue depend on the single API process. Rate limits and workload boundaries reduce risk but do not impose provider spending quotas or guarantee availability under abuse.
 
-To load the existing value from the root `.env` into this CMD window before running those
-commands:
+## Troubleshooting
 
-```cmd
-for /f "tokens=1,* delims==" %a in ('findstr /b "MODEL_CREDENTIAL_ENCRYPTION_KEY=" .env') do set "MODEL_CREDENTIAL_ENCRYPTION_KEY=%b"
-```
+| Symptom | Checks |
+|---|---|
+| Caddy cannot obtain a certificate | Confirm public DNS points to this host, ports 80/443 are reachable, `SITE_ADDRESS` matches DNS, and `ACME_EMAIL` is valid. Inspect Caddy logs. |
+| Web/API unhealthy during startup | Allow for API import/startup time; inspect `api` and `web` logs. Verify `.env.production` values and that Compose reports the expected services/volumes. |
+| OAuth callback or state error | Ensure `APP_ORIGIN`, `GOOGLE_REDIRECT_URI`, Google authorized origin and callback match exactly, including HTTPS and host. Keep `OAUTH_TRANSACTION_SECRET` stable across restarts. |
+| Login loops or insecure-cookie startup error | Production requires `APP_ENV=production`, `SESSION_COOKIE_SECURE=true`, HTTPS `APP_ORIGIN`, and `LLM_DEV_AUTH_BYPASS=false`. |
+| Saved model credentials unavailable | Confirm the original `MODEL_CREDENTIAL_ENCRYPTION_KEY` is present and unchanged. Restore the matching key with the database. |
+| Upload rejected | Check file, body, row, column, document-text and aggregate-text boundaries. Ensure Caddy and API body limits agree. |
+| Analysis stops after restart | Startup marks interrupted work Failed; retry from the application. Jobs do not resume automatically. |
+| Database not ready or migration fails | Inspect API logs and `/ready`; verify the volume is mounted and writable. Back up the DB before any repair; do not delete or reset it. |
 
-Adopt only named unowned project IDs after confirming the intended target:
+## Production acceptance checklist
 
-```cmd
-python -m app.legacy_adoption --database lloom_api\lloom.db adopt-projects --user-id GOOGLE_USER_UUID --project-ids PROJECT_UUID --confirm "BACKUP VERIFIED; ADOPT PROJECTS GOOGLE_USER_UUID PROJECT_UUID"
-```
+- DNS, firewall, HTTPS certificate issuance/renewal, and public origin verified.
+- Google login and logout work with the registered production callback; local bypass is disabled.
+- API has no host-published port; only Caddy publishes 80/443.
+- Separate test accounts cannot access one another's projects, datasets, runs, results, or model settings.
+- User-supplied model credentials are encrypted at rest and no operator key is inherited by hosted users.
+- CSV/JSON upload, configuration review, results, details, and exports work on the deployed application using a controlled mock where feasible.
+- If real-provider acceptance is required, obtain explicit approval for provider, workload, and spend before making the request; no provider call is required by W10A.
+- Representative upload/rate/admission limits return expected rejection responses.
+- Persistent volume survives service/container recreation.
+- Backup is exported, protected, and restored into an isolated target; database and encryption key are paired.
+- Readiness, logs, restart behavior, and operational ownership are understood; resource sizing is reviewed on the target host.
 
-Credential adoption is a separate explicit action:
-
-```cmd
-python -m app.legacy_adoption --database lloom_api\lloom.db adopt-credentials --user-id GOOGLE_USER_UUID --confirm "BACKUP VERIFIED; ADOPT LEGACY CREDENTIALS GOOGLE_USER_UUID"
-```
-
-Run these commands from the repository root in the installed Python environment. The CLI is not
-exposed through HTTP, requires the exact `BACKUP VERIFIED` confirmation phrase, rejects invalid
-users and project reassignment, and never adopts model credentials as a side effect of project
-adoption. Credential adoption also refuses to overwrite existing per-user model settings.
-
-For the Docker named volume, first make and verify the backup, then stop the API so the CLI is
-the only writer. Run the commands in a one-shot API container; Compose supplies the stable key
-from `.env`:
-
-```cmd
-docker compose stop api
-docker compose run --rm --no-deps --entrypoint python api -m app.legacy_adoption --database /data/lloom.db list
-docker compose run --rm --no-deps --entrypoint python api -m app.legacy_adoption --database /data/lloom.db adopt-projects --user-id GOOGLE_USER_UUID --project-ids PROJECT_UUID --confirm "BACKUP VERIFIED; ADOPT PROJECTS GOOGLE_USER_UUID PROJECT_UUID"
-docker compose run --rm --no-deps --entrypoint python api -m app.legacy_adoption --database /data/lloom.db adopt-credentials --user-id GOOGLE_USER_UUID --confirm "BACKUP VERIFIED; ADOPT LEGACY CREDENTIALS GOOGLE_USER_UUID"
-docker compose start api
-```
-
-## Health and restart behavior
-
-`/health` reports process liveness. `/ready` opens the configured SQLite database and returns
-503 if it cannot be queried. Compose waits for API readiness before starting the frontend. One
-Uvicorn worker preserves the in-process `JobManager`; after API restart, Pending/Running jobs
-are marked Failed by existing startup logic and are not automatically rerun.
-
-During W1 manual acceptance testing, cold API startup took approximately 70–84 seconds before
-the service became ready. This is an observed performance limitation for future investigation;
-it is not addressed by this deployment change.
-
-## Deferred W9 dependency review
-
-The current `lloom_web/package-lock.json` reports seven moderate npm audit findings during
-`npm ci`. They were not automatically upgraded during W1; review and triage them in W9.
+For application architecture, test procedures, and current limitations, see [architecture](../internal_docs/web-architecture.md), [testing](../internal_docs/testing.md), and [known limitations](../internal_docs/known-limitations.md).

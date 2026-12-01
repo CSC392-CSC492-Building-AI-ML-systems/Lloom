@@ -1,8 +1,11 @@
 # Known limitations and follow-ups
 
-This is a local, single-user course prototype. These notes preserve technical findings from
-the integration reports; they are not claims that every edge case was reproduced anew for
-the documentation change. Current implementation references are linked below.
+LLooM Web implements authentication, per-user project ownership, account deletion, encrypted
+per-user model credentials, upload/resource boundaries, and request rate limits. It is a
+single-instance application with important operational and analysis limitations. These notes
+preserve technical findings from integration reports; they do not imply every observation was
+reproduced during W10A. See the [deployment guide](../deploy/README.md) for current operation
+and configuration.
 
 ## Models and execution
 
@@ -33,10 +36,12 @@ the documentation change. Current implementation references are linked below.
   which compatible provider or embedding model was used. Pending retries can show the prior
   attempt's last recorded chat model. Defaults/registry are unchanged; provider model lifecycle
   migration requires separate verification, not assumed metadata/pricing.
-- Startup marks interrupted jobs Failed. There is no resume-from-checkpoint or automatic retry,
-  draft deletion/idempotency endpoint, optimistic edit revision, or old-schema migration.
-  Concurrent edits are last-write-wins. Preserve old DBs/backups; use a new isolated path
-  rather than attempting destructive schema resets.
+- Startup marks interrupted jobs Failed; there is no resume-from-checkpoint or automatic retry.
+  Explicit run deletion (including drafts) is implemented, but there is no mutation idempotency
+  key or optimistic edit revision; concurrent edits are last-write-wins. Schema migrations 1–3
+  are applied on startup; unsupported newer schemas and inconsistent legacy relationships fail
+  closed rather than being repaired automatically. Preserve old DBs/backups and use a new
+  isolated path rather than attempting destructive schema resets.
 
 ## Datasets and results
 
@@ -46,9 +51,11 @@ the documentation change. Current implementation references are linked below.
   analyzed documents.
 - Client CSV/JSON validation approximates pandas; local Valid is not guaranteed server
   acceptance. Unattributed backend errors cannot safely be assigned to a guessed file.
-- Uploads/JSON validation buffer complete content; there is no application upload cap.
-  Huge files can exhaust memory. Automatic document IDs use `lloom_id` and can collide with
-  a source column. Missing text is dropped; an empty preprocessed dataset can fail estimation.
+- CSV/JSON uploads and validation buffer content in memory. W9 adds configurable file, request,
+  file-count, row, column, document-text, and aggregate-selected-text limits (defaults are
+  documented in `.env.production.example`); stay within them because buffering still consumes
+  memory. Automatic document IDs use `lloom_id` and can collide with a source column. Missing
+  text is dropped; an empty preprocessed dataset can fail estimation.
 - Keep ID and text columns distinct and IDs unique. Duplicate IDs or score records make
   associations ambiguous and are rejected by the frontend; selecting the same ID/text column
   can produce duplicate internal columns and export failures.
@@ -84,15 +91,21 @@ the documentation change. Current implementation references are linked below.
 
 ## Security and deployment
 
-- No authentication, per-user isolation, spending quotas or public-service abuse protection.
-  SQLite credentials are plaintext and application-wide. CORS is not authorization. Hosted
-  localhost would mean the server, not a visitor's computer; arbitrary provider endpoint UI
-  configuration is not supported and would require SSRF/network-boundary design.
+- Authentication, ownership checks, account deletion, and encrypted per-user model credentials
+  are implemented. W9 adds resource limits and in-process per-user/global rate limits. There is
+  no provider spending quota, multi-instance shared limiter, or general public-service abuse
+  protection guarantee. CORS is not authorization. Hosted localhost would mean the server, not
+  a visitor's computer; arbitrary provider endpoint UI configuration is not supported and would
+  require SSRF/network-boundary design. Public deployment still requires W10B host configuration,
+  HTTPS/OAuth verification, persistent storage, and live acceptance.
 - Issue #52 protects current execution diagnostics, persistence and API/browser error paths;
   it does not erase historical records/log archives. Custom providers/handlers/debug tooling
   must follow the [safe logging contract](web-architecture.md#security-boundary).
-- Public hosting, secure multi-user secret storage, access control, resource/concurrency/spending
-  limits and provider/network policy belong to a separate deployment backlog.
+- Admission coordination and rate-limit state are local to one API process. Do not scale this
+  configuration to multiple API instances without shared coordination and a persistent job
+  design. W9 measurements are bounded samples; see the [W9 report](w9-production-hardening.md)
+  for details and the [deployment guide](../deploy/README.md#host-and-sizing) for provisional
+  capacity recommendations.
 
 For implementation details see [web architecture](web-architecture.md); for reproducible
 controlled/isolated checks see [testing](testing.md). Manual real-provider observations are

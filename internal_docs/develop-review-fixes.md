@@ -1,5 +1,7 @@
 # Develop Review: Errors & Fixes
 
+> **Historical review record.** These findings describe an earlier `develop` baseline. Some items were fixed in subsequent work. Consult the current [architecture](web-architecture.md), [known limitations](known-limitations.md), and implementation/tests before treating any item below as open.
+
 Issues raised in the mentor's review of `develop`, checked against the code.
 
 ## 1. CI `api` job doesn't install `text_lloom`

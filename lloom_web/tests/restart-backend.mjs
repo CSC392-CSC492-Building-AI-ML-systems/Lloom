@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import path from "node:path";
 import { tmpdir } from "node:os";
@@ -18,6 +19,7 @@ export async function verifyRestart(page, baseUrl) {
             process.platform === "win32" ? "Scripts/python.exe" : "bin/python",
         );
     const directory = await mkdtemp(path.join(tmpdir(), "lloom-settings-browser-"));
+    const testEncryptionKey = randomBytes(32).toString("base64url");
     let child;
     async function start() {
         try {
@@ -34,7 +36,14 @@ export async function verifyRestart(page, baseUrl) {
                 "--database",
                 path.join(directory, "isolated.db"),
             ],
-            { stdio: "ignore", windowsHide: true },
+            {
+                stdio: "ignore",
+                windowsHide: true,
+                env: {
+                    ...process.env,
+                    LLOOM_TEST_MODEL_CREDENTIAL_ENCRYPTION_KEY: testEncryptionKey,
+                },
+            },
         );
         let spawnError;
         child.on("error", (error) => {

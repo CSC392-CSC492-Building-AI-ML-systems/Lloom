@@ -115,7 +115,8 @@ def test_upload_parser_enforces_byte_and_shape_limits():
     with pytest.raises(HTTPException) as too_many_rows:
         asyncio.run(parse(b"text\nfirst\nsecond\n"))
     assert too_many_rows.value.status_code == 422
-    assert "1 row limit" in too_many_rows.value.detail
+    assert "has 2 rows" in too_many_rows.value.detail
+    assert "limit is 1" in too_many_rows.value.detail
     with pytest.raises(HTTPException) as too_many_columns:
         asyncio.run(parse(b"text,source,other\nfirst,a,b\n", "wide.csv"))
     assert too_many_columns.value.status_code == 422

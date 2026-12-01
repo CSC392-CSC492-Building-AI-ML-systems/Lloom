@@ -6,6 +6,8 @@ Never loads .env or opens the development database. Ctrl+C removes its temporary
 import os
 import sys
 import argparse
+import base64
+import secrets
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -62,8 +64,14 @@ if args.drafts or args.execution:
     socket.create_connection = blocked
 
 for name in list(os.environ):
-    if name.startswith(("LLM_", "OPENAI_")):
+    if name.startswith(("LLM_", "OPENAI_")) and name != "LLM_DEV_AUTH_BYPASS":
         del os.environ[name]
+# Always isolate model credential encryption from developer/production keys.
+# The restart browser test supplies one test-only key to both child processes.
+os.environ["MODEL_CREDENTIAL_ENCRYPTION_KEY"] = os.environ.get(
+    "LLOOM_TEST_MODEL_CREDENTIAL_ENCRYPTION_KEY",
+    base64.urlsafe_b64encode(secrets.token_bytes(32)).decode().rstrip("="),
+)
 if args.developer:
     os.environ.update(LLM_BASE_URL="http://localhost:9999/v1/", LLM_API_KEY="dummy-developer",
                       LLM_MODEL="gpt-4o-mini", LLM_EMBED_MODEL="text-embedding-3-large")

@@ -1,5 +1,7 @@
 # Reproducible offline verification
 
+> **W10A status (2026-12-01): accepted.** W1–W9 are complete and merged; W10A documentation, automated checks, isolated mocked browser acceptance, and owner-confirmed manual UI inspection are complete. Remaining manual checks were waived for W10A and are not claimed as passed. W10B deployment and live production checks remain pending. No paid provider calls were made.
+
 Canonical regression instructions, consolidated from the component READMEs. These are
 **not real-provider benchmarks**. Automated execution uses dummy credentials/fake operations,
 temporary databases, and blocked provider transports. Never point these suites at a real
@@ -215,3 +217,26 @@ a performance guarantee; rerun on the target machine and retain its environment/
 From the repository root finish with `git diff --check`. For review, distinguish controlled
 frontend responses, real isolated FastAPI with fake operations, and optional real-provider
 manual demonstrations. Automated success does not establish model quality or hardware capacity.
+
+## W10A acceptance record
+
+> **Status: accepted (2026-12-01).** W10A is complete. The project owner accepted the documentation audit, automated verification, browser acceptance, and manual UI inspection. No paid provider requests were made. This status does not convert unperformed checks into passed checks.
+
+### Automated checks performed during W10A
+
+- `lloom_web`: `npm.cmd test` passed, 63 tests covering authentication/account, dataset management, drafts, execution controls, results, grouping, Outlier Details, exports, and navigation contracts.
+- Backend/library offline suite: the full run reported 471 passes and one stale expected-message assertion in `test_limits.py`. The assertion was corrected against the existing 422 response; the corrected test passed, and a focused `test_results.py`, `test_jobs.py`, and `test_limits.py` run passed 49 tests. The full suite was not rerun after that assertion correction.
+- Production Compose configuration validation passed without starting services or rebuilding images. Changed-document relative file links and heading links resolved; Python/Node helper syntax checks and `git diff --check` passed.
+- A browser pass against current Next.js source and an isolated FastAPI helper completed local development sign-in; model credential probe/save with `dummy-only`; CSV upload; project and draft setup; estimate/review; deterministic mocked execution; results, concept matrix, grouping, concept/document details, Outlier Details with grouping context, CSV/JSON exports; and forced failure followed by Retry.
+- The repository Node Playwright runner and its persistence scenario were not run: the environment lacked the Playwright Node package, the cached W9 web image did not match current assets, and the host Python environment lacked `cryptography`. Browser checks above were performed through the available Playwright service. Google OAuth and browser cancellation were not verified; a further run-start attempt was rejected after the W9 rate limit was reached.
+
+### Manual inspection and verification carried forward
+
+- The project owner confirmed manual UI inspection for W10A. The supplied dashboard, project page, and concept explorer captures show the reviewed interface. The concept matrix uses deterministic mocked results and is illustrative only; it is not evidence of analysis quality.
+- W8 retained 63 frontend tests, lint/type/format/build checks, and isolated Compose/browser smoke for dashboard, search, Help, responsive layout, and fixture Outlier Details. Manual completed-result verification had been deferred because a completed analysis was unavailable then; W10A's mocked browser workflow exercised the completed-results interface.
+- W9 retained 472 backend/library tests, 63 frontend tests, quality checks, production image builds, Compose/Caddy validation, mocked-provider resource/admission checks, and the measurements in [the W9 report](w9-production-hardening.md). W9 manual Compose acceptance was waived and was not performed.
+- W10A did not rerun every W1–W9 test, rebuild production images, test Google OAuth, perform a browser cancellation or account deletion, run Docker-volume restart/backup/restore verification, or make real-provider requests. These unperformed W10A manual checks were waived; they are not reported as passed.
+
+### Deferred to W10B
+
+The deployment developer owns production Google OAuth, public HTTPS, account-isolation acceptance on the deployed system, persistent-storage survival, backup/restore on an isolated target, and live production acceptance. Any real-provider analysis requires explicit approval for the associated spend. The deployment checklist is in [the operations guide](../deploy/README.md#production-acceptance-checklist). W10A's mocked results must not be represented as genuine provider analysis.
