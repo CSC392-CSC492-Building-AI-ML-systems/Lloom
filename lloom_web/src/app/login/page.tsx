@@ -6,16 +6,18 @@ export const dynamic = "force-dynamic";
 export default async function LoginPage({
     searchParams,
 }: {
-    searchParams: Promise<{ returnTo?: string; error?: string }>;
+    searchParams: Promise<{ returnTo?: string; error?: string; account_deleted?: string }>;
 }) {
     const query = await searchParams;
     const returnTo = query.returnTo || "/";
     const error =
-        query.error === "signin_failed"
-            ? "Google sign-in could not be completed. Please try again."
-            : query.error === "session_expired"
-              ? "Your session expired. Sign in again to continue."
-              : "";
+        query.account_deleted === "1"
+            ? "Your LLooM account and its application data were deleted. You can sign in again to start with a fresh account."
+            : query.error === "signin_failed"
+              ? "Google sign-in could not be completed. Please try again."
+              : query.error === "session_expired"
+                ? "Your session expired. Sign in again to continue."
+                : "";
     const showDevelopmentSignIn =
         process.env.APP_ENV === "development" && process.env.LLM_DEV_AUTH_BYPASS === "true";
     return (

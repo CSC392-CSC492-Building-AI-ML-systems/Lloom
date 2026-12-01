@@ -7,7 +7,7 @@ export async function verifyEnvironment(
     developer = false,
 ) {
     await page.goto(`${baseUrl}/settings/models`);
-    await page.getByText("Credential configured.", { exact: true }).waitFor();
+    await page.getByText("Developer environment configuration active.", { exact: true }).waitFor();
     const before = await (await page.request.get(`${baseUrl}/api/settings/models`)).json();
     const key = page.getByLabel("API Key", { exact: true });
     const save = page.getByRole("button", { name: "Save Settings", exact: true });

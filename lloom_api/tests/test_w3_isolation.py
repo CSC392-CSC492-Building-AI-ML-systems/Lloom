@@ -103,7 +103,7 @@ def test_per_user_model_settings_are_encrypted_and_blank_preservation_is_scoped(
     second = {"provider": "openai", "model": "gpt-4o-mini", "apiKey": "only-user-b-secret"}
     assert api.put("/settings/models", json=second, headers=headers_b).status_code == 200
     assert api.put("/settings/models", json={**second, "apiKey": ""}, headers=headers_b).status_code == 200
-    assert api.get("/settings/models", headers=headers_a).json() == {"provider": "openai", "model": "default", "hasKey": True}
+    assert api.get("/settings/models", headers=headers_a).json() == {"provider": "openai", "model": "default", "hasKey": True, "credentialSource": "saved"}
     with transaction(api.app.state.db_path) as db:
         a = db.execute("SELECT api_key_ciphertext FROM user_model_settings WHERE user_id='user-a'").fetchone()[0]
         b = db.execute("SELECT api_key_ciphertext FROM user_model_settings WHERE user_id='user-b'").fetchone()[0]

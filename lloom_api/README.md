@@ -50,7 +50,7 @@ This named, ignored database preserves projects across restarts. Choose another 
 for a fresh demo; never delete a database to switch providers. Start the
 [frontend](../lloom_web/README.md#setup), open `/settings/models`, enter/save your own API key,
 then Test Connection and follow the [UI walkthrough](../README.md#real-ui-walkthrough).
-The key field stays empty on retrieval; **Credential configured** is metadata only.
+The key field stays empty on retrieval; credential status is metadata only.
 For the web application, model settings and API keys are user-specific. Keys are encrypted at
 rest with AES-256-GCM and are never returned to the browser. Google users must configure their
 own key. A developer environment fallback is available only to the explicit local development
@@ -115,7 +115,9 @@ Use [health](http://127.0.0.1:8000/health), [Swagger](http://127.0.0.1:8000/docs
 [Architecture/contracts](../internal_docs/web-architecture.md) explain payloads, statuses,
 costs, errors and the Next.js boundary.
 
-`GET /settings/models` returns provider/model/hasKey, never the key. A **bodyless**
+`GET /settings/models` returns provider/model/hasKey/credentialSource, never the key. `credentialSource` distinguishes saved settings from local developer environment settings. `DELETE /settings/models` idempotently removes only the current user's saved credential; it preserves local developer fallback and hosted users remain unconfigured. Removing the key from LLooM does not revoke it with the provider. `DELETE /auth/account` removes all owned application records and sessions transactionally, clears the auth cookies, and returns 409 while any owned run or job is Pending or Running. A later Google sign-in with the same subject may create a fresh empty account. Deletion does not erase historical backups or guarantee forensic erasure from SQLite pages/WAL files; see [Account Settings](../internal_docs/account-settings.md).
+
+A **bodyless**
 `POST /settings/models/test` checks the effective configuration; a supplied body tests unsaved
 OpenAI settings without persisting. The probe uses at most five chat output tokens, ten
 seconds, no retries and no embedding request. It is not a full pipeline/embedding health check.

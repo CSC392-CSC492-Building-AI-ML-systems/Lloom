@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 // Only run against tests/settings_backend.py and a frontend pointed at port 8001.
 export async function verifyLive(page, baseUrl = "http://localhost:3001") {
     await page.goto(`${baseUrl}/settings/models`);
-    await page.getByText(/^(No credential configured|Credential configured)\.$/).waitFor();
+    await page.getByText(/^(No credential configured|Saved credential configured)\.$/).waitFor();
     const before = await (await page.request.get(`${baseUrl}/api/settings/models`)).json();
     const key = page.getByLabel("API Key", { exact: true });
     await key.fill("dummy-only");
@@ -23,7 +23,7 @@ export async function verifyLive(page, baseUrl = "http://localhost:3001") {
     await page.getByRole("button", { name: "Save Settings", exact: true }).click();
     await page.getByText("Settings saved.", { exact: true }).waitFor();
     await page.reload();
-    await page.getByText("Credential configured.", { exact: true }).waitFor();
+    await page.getByText("Saved credential configured.", { exact: true }).waitFor();
     assert.equal(await page.getByLabel("Default Model", { exact: true }).inputValue(), "gpt-4o");
     await key.fill("dummy-rejected");
     await page.getByRole("button", { name: "Test Connection", exact: true }).click();
@@ -43,7 +43,7 @@ export async function verifyLive(page, baseUrl = "http://localhost:3001") {
     await page.waitForURL(`${baseUrl}/`);
     await page.getByRole("button", { name: "Profile", exact: true }).click();
     await page.getByRole("link", { name: "API & Model Settings", exact: true }).click();
-    await page.getByText("Credential configured.", { exact: true }).waitFor();
+    await page.getByText("Saved credential configured.", { exact: true }).waitFor();
     assert.equal(
         await page.getByLabel("Default Model", { exact: true }).inputValue(),
         "gpt-4o-mini",

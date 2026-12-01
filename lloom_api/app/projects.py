@@ -37,6 +37,7 @@ from app.db import (
     transaction,
     update_project_metadata,
     update_project_last_opened,
+    user_exists,
 )
 from app.runs import run_costs
 
@@ -276,7 +277,9 @@ async def create_project_with_datasets(
 
     # Opened after the files are parsed. One transaction: if any insert fails,
     # the whole project is rolled back
-    with transaction(request.app.state.db_path) as connection:
+    with transaction(request.app.state.db_path, immediate=True) as connection:
+        if not user_exists(connection, user["id"]):
+            raise HTTPException(401, "Your session has expired. Sign in again.")
         #Creating the project
         create_project(
             connection,

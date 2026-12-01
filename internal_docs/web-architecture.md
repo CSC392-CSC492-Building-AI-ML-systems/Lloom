@@ -57,7 +57,7 @@ endpoints are read-only. Frontend selections are the supported subset `default`,
 `gpt-4o-mini`, centralized in `src/fixtures/models.ts`. Legacy saved names can still be displayed
 without silent replacement. Python's larger registry is not an availability guarantee.
 
-`GET /settings/models`: `{provider,model,hasKey,baseUrl?}`; no credential is returned.
+`GET /settings/models`: `{provider,model,hasKey,credentialSource,baseUrl?}`; no credential is returned. `credentialSource` is `saved`, `development`, or `none`.
 `PUT /settings/models`: `{provider:"openai",model,apiKey?}`; blank preserves only a stored UI key.
 `POST /settings/models/test`: same optional body, or absent/null for effective configuration.
 An empty object is invalid. Unsaved testing never persists; saving/testing are independent.
@@ -69,6 +69,14 @@ bodyless testing for unchanged effective values, and clears/remasks the key afte
 No browser storage or URLs contain keys. Failed saves retain inputs. Model clients are fresh
 per operation; owned async clients close in the same event loop, including failures. Zero-arg
 injected factories/clients keep ownership unless a cleanup callback is explicitly supplied.
+
+W7 Account Settings uses `/auth/me` for read-only identity data, links to the existing model
+settings form, and displays whether the effective configuration comes from a saved account
+credential, explicit local developer environment, or no credential. `DELETE /settings/models`
+clears the current user's saved credential; `DELETE /auth/account` transactionally removes that
+account and all owned resources, revokes every session, and clears auth cookies. See
+[Account Settings](account-settings.md) for contracts, re-registration behavior, and deletion
+limitations.
 
 Model migration needs separately verified context/input limits, tokenizer support, pricing,
 account rate limits, request parameters and output parsing. Chat Completions support alone

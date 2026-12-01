@@ -190,6 +190,21 @@ def test_run_metadata_and_deletion_mutations_require_csrf(local_client):
     assert client.delete("/runs/missing", headers=headers).status_code == 404
 
 
+def test_account_and_credential_deletion_require_csrf(local_client):
+    client, _ = local_client
+    sign_in(client)
+    headers = {"Origin": "http://localhost:3000"}
+    saved_csrf = client.cookies.get(CSRF_COOKIE)
+    client.cookies.delete(CSRF_COOKIE)
+    assert client.delete("/auth/account", headers=headers).status_code == 403
+    assert client.delete("/settings/models", headers=headers).status_code == 403
+    assert client.delete("/auth/account", headers={"Origin": "https://evil.example"}).status_code == 403
+    client.cookies.set(CSRF_COOKIE, saved_csrf)
+    assert client.delete("/settings/models", headers=headers).status_code == 204
+    assert client.delete("/auth/account", headers=headers).status_code == 204
+    assert client.get("/auth/me").status_code == 401
+
+
 def test_auth_required_on_every_resource_route(local_client):
     client, _ = local_client
     checks = [
@@ -197,7 +212,8 @@ def test_auth_required_on_every_resource_route(local_client):
         ("patch", "/projects/not-real"), ("delete", "/projects/not-real"),
         ("post", "/projects/not-real/datasets"),
         ("delete", "/projects/not-real/datasets/not-real"),
-        ("get", "/settings/models"), ("put", "/settings/models"),
+        ("get", "/settings/models"), ("put", "/settings/models"), ("delete", "/settings/models"),
+        ("delete", "/auth/account"),
         ("post", "/settings/models/test"), ("post", "/projects/not-real/runs"),
         ("patch", "/runs/not-real"), ("post", "/runs/not-real/start"),
         ("patch", "/runs/not-real/metadata"), ("delete", "/runs/not-real"),
@@ -322,7 +338,7 @@ def test_google_callback_uses_mocked_discovery_token_exchange_and_signing_keys(m
         assert callback.status_code == 200
         assert callback.json() == {"returnTo": "/settings/models"}
         assert client.get("/auth/me").json() == {
-            "id": client.get("/auth/me").json()["id"], "name": "Offline Person",
+            "id": client.get("/auth/me").json()["id"], "identityProvider": "google", "name": "Offline Person",
             "email": "person@example.test", "emailVerified": True, "picture": None,
         }
         assert client.cookies.get(SESSION_COOKIE) != old_session

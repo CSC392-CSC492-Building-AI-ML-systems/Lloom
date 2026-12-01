@@ -1,5 +1,10 @@
 import { NextResponse } from "next/server";
-import { getModelSettings, saveModelSettings, settingsFailure } from "@/lib/api/settings";
+import {
+    getModelSettings,
+    removeModelCredentials,
+    saveModelSettings,
+    settingsFailure,
+} from "@/lib/api/settings";
 import { invalidSettingsError } from "@/lib/api/settings-contract";
 export const runtime = "nodejs";
 const headers = { "Cache-Control": "no-store" };
@@ -27,6 +32,16 @@ export async function PUT(request: Request) {
     }
     try {
         return NextResponse.json(await saveModelSettings(body), { headers });
+    } catch (error) {
+        const { status, detail } = settingsFailure(error);
+        return NextResponse.json({ detail }, { status, headers });
+    }
+}
+
+export async function DELETE() {
+    try {
+        await removeModelCredentials();
+        return new NextResponse(null, { status: 204, headers });
     } catch (error) {
         const { status, detail } = settingsFailure(error);
         return NextResponse.json({ detail }, { status, headers });

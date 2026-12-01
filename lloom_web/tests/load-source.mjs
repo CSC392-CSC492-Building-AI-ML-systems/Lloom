@@ -25,7 +25,14 @@ export function sourceLoader() {
         }).outputText;
         function require(specifier) {
             if (specifier === "server-only") return {};
-            if (specifier === "next/server") return { NextResponse: { json: Response.json } };
+            if (specifier === "next/server") {
+                class NextResponse extends Response {
+                    static json(body, init) {
+                        return Response.json(body, init);
+                    }
+                }
+                return { NextResponse };
+            }
             if (specifier === "next/cache")
                 return { revalidatePath: (...args) => revalidatedPaths.push(args) };
             if (specifier.startsWith(".") || specifier.startsWith("@/")) {

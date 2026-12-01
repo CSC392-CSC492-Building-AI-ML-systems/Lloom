@@ -121,7 +121,12 @@ export default function ProfileMenu({ profile }: { profile: ProfilePresentation 
         };
     }, [visible]);
 
-    const actions = [{ label: "API & Model Settings", icon: Settings }];
+    const actions = loggedIn
+        ? [
+              { label: "Account Settings", href: "/settings/account", icon: UserRound },
+              { label: "API & Model Settings", href: "/settings/models", icon: Settings },
+          ]
+        : [{ label: "API & Model Settings", href: "/settings/models", icon: Settings }];
 
     async function signOut() {
         setSigningOut(true);
@@ -215,10 +220,10 @@ export default function ProfileMenu({ profile }: { profile: ProfilePresentation 
                         </div>
                         <div className="px-4 pb-3">
                             <div className="py-2">
-                                {actions.map(({ label, icon: Icon }) => (
+                                {actions.map(({ label, href, icon: Icon }) => (
                                     <Link
                                         key={label}
-                                        href="/settings/models"
+                                        href={href}
                                         onClick={() => close(false)}
                                         className="flex min-h-11 w-full items-center gap-3 rounded-lg py-2 text-left text-base hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                                     >

@@ -351,6 +351,46 @@ def get_owned_project(connection: sqlite3.Connection, project_id: str, user_id: 
     return connection.execute("SELECT * FROM projects WHERE id=? AND owner_user_id=?", (project_id, user_id)).fetchone()
 
 
+def user_exists(connection: sqlite3.Connection, user_id: str) -> bool:
+    return connection.execute("SELECT 1 FROM users WHERE id=?", (user_id,)).fetchone() is not None
+
+
+def user_has_active_work(connection: sqlite3.Connection, user_id: str) -> bool:
+    return connection.execute(
+        """SELECT 1 FROM projects p
+        JOIN runs r ON r.project_id=p.id
+        LEFT JOIN jobs j ON j.run_id=r.id
+        WHERE p.owner_user_id=?
+          AND (r.status IN ('Pending','Running') OR j.status IN ('Pending','Running'))
+        LIMIT 1""",
+        (user_id,),
+    ).fetchone() is not None
+
+
+def delete_user_records(connection: sqlite3.Connection, user_id: str) -> None:
+    """Delete one account and all application data in FK order.
+
+    Shared encryption metadata and legacy credential quarantine are application-wide
+    and deliberately remain untouched.
+    """
+    connection.execute(
+        "DELETE FROM jobs WHERE run_id IN (SELECT r.id FROM runs r JOIN projects p ON p.id=r.project_id WHERE p.owner_user_id=?)",
+        (user_id,),
+    )
+    connection.execute(
+        "DELETE FROM runs WHERE project_id IN (SELECT id FROM projects WHERE owner_user_id=?)",
+        (user_id,),
+    )
+    connection.execute(
+        "DELETE FROM datasets WHERE project_id IN (SELECT id FROM projects WHERE owner_user_id=?)",
+        (user_id,),
+    )
+    connection.execute("DELETE FROM projects WHERE owner_user_id=?", (user_id,))
+    connection.execute("DELETE FROM user_model_settings WHERE user_id=?", (user_id,))
+    connection.execute("DELETE FROM sessions WHERE user_id=?", (user_id,))
+    connection.execute("DELETE FROM users WHERE id=?", (user_id,))
+
+
 def update_project_metadata(
     connection: sqlite3.Connection,
     *,

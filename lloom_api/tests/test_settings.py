@@ -57,7 +57,7 @@ def names(models):
 
 def test_unconfigured_metadata_and_no_body_test(client):
     api, path = client
-    assert api.get("/settings/models").json() == {"provider": "openai", "model": "default", "hasKey": False}
+    assert api.get("/settings/models").json() == {"provider": "openai", "model": "default", "hasKey": False, "credentialSource": "none"}
     assert api.post("/settings/models/test").status_code == 400
     with pytest.raises(HTTPException) as error:
         api.app.state.get_models_for_user(TEST_USER)
@@ -69,7 +69,7 @@ def test_save_get_and_construct_models(client, model):
     api, path = client
     response = put(api, model)
     assert response.status_code == 200
-    assert response.json() == {"provider": "openai", "model": model, "hasKey": True}
+    assert response.json() == {"provider": "openai", "model": model, "hasKey": True, "credentialSource": "saved"}
     assert KEY not in api.get("/settings/models").text
     models = api.app.state.get_models_for_user(TEST_USER)
     expected = DEFAULT_MODEL_NAMES if model == "default" else {**DEFAULT_MODEL_NAMES, **{role: model for role in ("distill_model", "synth_model", "score_model")}}
@@ -98,6 +98,21 @@ def test_blank_key_never_copies_environment_credentials(client, monkeypatch):
         assert get_user_model_settings(connection, "test-user", encryption_key()) is None
 
 
+def test_removing_saved_credential_restores_only_the_explicit_development_fallback(client, monkeypatch):
+    api, path = client
+    for name, value in ENV.items():
+        monkeypatch.setenv(name, value)
+    assert put(api).status_code == 200
+    removed = api.delete("/settings/models", headers={"Origin": "http://localhost:3000"})
+    assert removed.status_code == 204
+    assert api.get("/settings/models").json()["credentialSource"] == "development"
+    models = api.app.state.get_models_for_user(TEST_USER)
+    assert models["score_model"].name == "local-chat"
+    asyncio.run(settings.close_models(models))
+    with transaction(path) as connection:
+        assert get_user_model_settings(connection, "test-user", encryption_key()) is None
+
+
 def test_configuration_precedence_and_custom_env_models(client, monkeypatch):
     api, path = client
     monkeypatch.setenv("OPENAI_API_KEY", "test-openai-fallback")
@@ -105,7 +120,7 @@ def test_configuration_precedence_and_custom_env_models(client, monkeypatch):
     for name, value in ENV.items():
         monkeypatch.setenv(name, value)
     response = api.get("/settings/models").json()
-    assert response == {"provider": "other", "model": "local-chat", "hasKey": True, "baseUrl": ENV["LLM_BASE_URL"]}
+    assert response == {"provider": "other", "model": "local-chat", "hasKey": True, "credentialSource": "development", "baseUrl": ENV["LLM_BASE_URL"]}
     models = api.app.state.get_models_for_user(TEST_USER)
     assert models["score_model"].name == "local-chat"
     assert models["cluster_model"].name == "local-embed"

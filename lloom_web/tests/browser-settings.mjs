@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 
 export async function verifySettings(page, baseUrl = "http://localhost:3000") {
     const endpoint = "**/api/settings/models";
-    let metadata = { provider: "openai", model: "default", hasKey: false };
+    let metadata = { provider: "openai", model: "default", hasKey: false, credentialSource: "none" };
     let loadFails = false,
         saveFails = false,
         testFails = false;
@@ -28,7 +28,7 @@ export async function verifySettings(page, baseUrl = "http://localhost:3000") {
                     detail: "Enter an API key. A blank key can only preserve a previously saved UI key.",
                 },
             });
-        metadata = { provider: "openai", model: body.model, hasKey: true };
+        metadata = { provider: "openai", model: body.model, hasKey: true, credentialSource: "saved" };
         return route.fulfill({ json: metadata });
     });
     await page.route("**/api/settings/models/test", async (route) => {
@@ -103,6 +103,7 @@ export async function verifySettings(page, baseUrl = "http://localhost:3000") {
         provider: "other",
         model: "arbitrary-local-model",
         hasKey: true,
+        credentialSource: "development",
         baseUrl: "http://localhost:9999/v1/",
     };
     await page.reload();
@@ -157,12 +158,12 @@ export async function verifySettings(page, baseUrl = "http://localhost:3000") {
     await page.setViewportSize({ width: 1440, height: 1000 });
     // Leave during retrieval, then return to a different effective configuration.
     // The old request must not restore stale metadata or developer-edit mode.
-    metadata = { provider: "openai", model: "gpt-4o", hasKey: true };
+    metadata = { provider: "openai", model: "gpt-4o", hasKey: true, credentialSource: "saved" };
     await page.goto(`${baseUrl}/settings/models`);
     await page.getByRole("heading", { name: "Model Configuration", exact: true }).waitFor();
     await page.locator('header a[href="/"]').click();
     await page.waitForURL(`${baseUrl}/`);
-    metadata = { provider: "openai", model: "gpt-4", hasKey: false };
+    metadata = { provider: "openai", model: "gpt-4", hasKey: false, credentialSource: "none" };
     await page.getByRole("button", { name: "Profile", exact: true }).click();
     await page.getByRole("link", { name: "API & Model Settings", exact: true }).click();
     await page.getByText("No credential configured.", { exact: true }).waitFor();
