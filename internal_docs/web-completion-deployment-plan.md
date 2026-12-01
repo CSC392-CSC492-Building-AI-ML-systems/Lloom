@@ -1,8 +1,12 @@
 # LLooM Web: Application Completion and Deployment Plan
 
-Baseline refreshed for W9 on Nov 30, 2026. `origin/develop` was fetched and verified at W8 merge `e30e8ccfcbf40e57e6075624ff032ef039d30b6e`, including the W8 CI corrections. W9 work is on `feature/production-hardening`, created from that baseline. Git ownership protections use command-scoped safe-directory settings; global Git configuration was not changed.
+> **Current roadmap status (2026-12-01):** W1–W9 are complete and merged into `develop`; W9 is included in merge commit `8c9fcd1` (PR #74). W10A documentation, acceptance, and deployment handoff are complete and accepted. Automated tests, isolated mocked browser acceptance, and owner-confirmed manual UI inspection were recorded; unperformed manual checks were waived for W10A and are not claimed as passed. Three supplied screenshots are included in the Web README. W10B public deployment and live production acceptance remain pending, primarily delegated to another developer. No host is selected and no infrastructure is provisioned.
 
-This document records the approved plan and implementation status. W1-W8 and F1-F6 are merged. W8 dashboard, project search, and settings layout manual acceptance passed; results acceptance remains W10A work. W9 implementation is complete and accepted based on automated verification, isolated container smoke checks, and resource benchmarks; the pull request is pending. No W9 manual acceptance session was performed. See `internal_docs/w9-production-hardening.md` for W9 controls, findings, and verification. W10A owns final end-to-end acceptance, comprehensive documentation cleanup, primary web README consolidation, and deployment handoff. W10B owns actual public deployment and live acceptance, handled primarily by the other developer. W9 does not provision infrastructure, select a host, or start W10A/W10B work.
+> **Historical plan:** The detailed phase descriptions below preserve the approved implementation plan and contemporaneous notes. References to pending W9 merge, pre-W9 limitations, or future implementation are historical and superseded by the status above and the current deployment, architecture, testing, and limitations documents.
+
+Baseline refreshed for W9 on Nov 30, 2026. `origin/develop` was verified at W8 merge `e30e8ccfcbf40e57e6075624ff032ef039d30b6e`, including W8 CI corrections. W9 work was implemented on `feature/production-hardening` and merged in PR #74 at `8c9fcd1`.
+
+W8 dashboard, project search, and settings layout manual acceptance passed. W8 completed-result verification was deferred because no completed analysis was available then; W10A exercised the completed-results interface in the mocked browser workflow and received owner-confirmed manual UI inspection. W9's specified manual Compose acceptance was waived and was not performed. See [W9 production hardening](w9-production-hardening.md) for controls, measurements and retained verification, and [testing and acceptance](testing.md) for the W10A record. W10B owns actual deployment and public live acceptance.
 
 ## 1. Verified baseline
 
@@ -132,30 +136,30 @@ Effort: S (small), M (medium), L (large). Branch suggestions are illustrative; i
 - **Verification:** 63 frontend regression tests pass, including 6 W8 focused cases; lint, typecheck and format checks pass; production build passes. One isolated Compose smoke used a fresh named volume, local development auth, no provider calls, dashboard project creation/search/clear, responsive mobile search, Help Escape/focus restoration, fixture Outlier Details/grouping/document navigation. Manual acceptance passed for dashboard, project search and settings layouts. Results were not manually verified because no completed analysis was available; defer this check to W10 end-to-end acceptance. `git diff --check` passed. The existing development DB is untouched.
 - **Dependencies/PR:** auth routing settled; implementation merged at `e30e8cc`. W10A owns manual results verification. S–M.
 
-### Phase 9 — W9 Production Hardening (implementation complete and accepted; PR pending)
+### Phase 9 — W9 Production Hardening (complete; merged in PR #74 at `8c9fcd1`)
 
 - **Controls:** configurable upload/request/shape/text/name/run-configuration limits; per-user and global job admission; bounded per-user/global rate limits for upload, draft, start/retry and model test; existing safe error handling, production auth checks, dependency audit, and container optimization. Existing authentication, provider restrictions, execution lifecycle, CSRF, and SQLite architecture are retained.
 - **Restart behavior:** verify interrupted jobs fail safely, retry is explicit, and no automatic paid rerun occurs. Preserve safe persisted errors.
 - **Tests:** boundary, rate, concurrency, secret redaction, restart/retry, production config rejection of dev bypass.
 - **Deferred from W3 image review:** multi-stage API image reduced displayed size from 1.92 GB to 1.48 GB while retaining notebook/library dependencies. Import profiling attributes most cumulative import time to `umap`/`pynndescent`; broad lazy loading is deferred. See the W9 report for measurement limitations and results-size risk.
 - **Dependencies:** remain single-process/single-worker with SQLite. No provider requests or hosting provisioning are part of W9.
-- **Verification/acceptance:** 472 backend/LLooM tests and 63 frontend tests passed; lint, typecheck, formatting, production build, production-container builds and isolated smoke checks passed; Compose and Caddy validation passed; audited locked dependencies reported no known vulnerabilities; offline resource benchmarks and concurrent admission checks completed. W9 is accepted on this basis; manual acceptance was waived and was not performed. The pull request is pending on `feature/production-hardening`. W9-specific configuration, measurements, and limitations are in `internal_docs/w9-production-hardening.md`.
+- **Retained W9 verification:** 472 backend/LLooM tests and 63 frontend tests passed; lint, typecheck, formatting, production build, production-container builds and isolated smoke checks passed; Compose and Caddy validation passed; audited locked dependencies reported no known vulnerabilities; offline resource benchmarks and concurrent admission checks completed. These are retained W9 results, not rerun in W10A. W9's manual acceptance was waived and not performed. W9 configuration, measurements, and limitations are in `w9-production-hardening.md`.
 
-### Phase 10 — W10A acceptance, documentation and handoff; W10B deployment
+### Phase 10 — W10A finalization and W10B deployment
 
-- **W10A — final acceptance and handoff:** production DB initialization/migrations; DNS/Caddy/OAuth readiness review; persistence and backup restore; restart/recovery; two-account isolation; project/dataset/run lifecycle; completed-results and CSV/JSON acceptance; resource/performance confirmation; comprehensive docs cleanup, make `lloom_web/README.md` the web-app primary entry point, retain the root README with only a short link to the web README, and prepare reproducible handoff materials.
-- **Deferred UI acceptance:** manually verify completed-analysis results, concept/document navigation, Outlier Details classification and grouping context, and CSV/JSON exports using the authenticated end-to-end workflow. W8 results were not manually accepted because no completed analysis was available; automated tests and the isolated Docker smoke provide interim coverage.
+- **W10A — finalization and handoff: complete and accepted.** Documentation audit, public Web README, roadmap, deployment guide, automated verification, isolated mocked browser acceptance, and owner-confirmed manual UI inspection are recorded. Unperformed manual checks were waived; see [the acceptance record](testing.md#w10a-acceptance-record). Three supplied screenshots are integrated into the Web README.
+- **Deferred to W10B:** production Google OAuth and HTTPS, deployed account-isolation acceptance, persistent-storage and backup/restore verification, and live production acceptance. No paid provider requests were made in W10A.
 - **Provider calls:** one bounded real-provider smoke test only after explicit spending approval and budget; no paid CI calls.
-- **W10B — actual deployment/live acceptance:** another developer primarily owns infrastructure provisioning, selected-host deployment, public OAuth/TLS verification, persistence/backup checks, and live acceptance. Provider and infrastructure are not selected or provisioned in W9. W10A completes documentation and acceptance; W10B performs deployment. W9 documents only W9-specific changes and findings.
+- **W10B — actual deployment/live acceptance:** another developer primarily owns infrastructure provisioning, selected-host deployment, public OAuth/TLS verification, persistence/backup checks, and live acceptance. No provider or infrastructure has been selected or provisioned. W10A completes documentation and acceptance; W10B performs deployment.
 - **Acceptance:** HTTPS, private FastAPI, persistent/restore-tested data, no cross-account access, no operator-key use, completed workflow, exports, restart safety and VPS capacity demonstrated.
 - **PR/effort:** `acceptance-vps-launch`; M.
 
 ## 4. Priorities, risks and unresolved decisions
 
-1. W1-W8 and F1-F6 are merged at or before `e30e8cc`; W8 results acceptance remains open for W10A.
-2. W9 is complete and accepted based on automated verification and benchmarks; its pull request is pending from `feature/production-hardening`. Manual W9 acceptance was waived, not performed.
-3. W10A owns final end-to-end acceptance, comprehensive documentation cleanup, the web README entry-point consolidation, and deployment handoff. W10B owns actual deployment and live acceptance, primarily by the other developer.
-4. No hosting provider or infrastructure was selected or provisioned in W9; Render remains a possible option, not a requirement.
+1. W1–W9 are complete and merged into `develop` at W9 merge commit `8c9fcd1`.
+2. W10A documentation, acceptance, and deployment handoff are complete and accepted. Unperformed manual checks were waived and are accurately identified in the acceptance record.
+3. W10B owns actual public deployment and live acceptance, primarily by the other developer. It remains pending and is not complete.
+4. No hosting provider or infrastructure has been selected or provisioned; Render remains a possible option, not a requirement.
 
 W7 implementation decisions: use the existing session/CSRF boundary and SQLite schema; do not restore deleted resources on Google re-registration; retain the existing backup and forensic-erasure limitations.
 

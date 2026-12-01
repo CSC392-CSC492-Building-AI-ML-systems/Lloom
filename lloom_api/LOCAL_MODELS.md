@@ -1,6 +1,6 @@
 # Real web demonstration with Ollama
 
-This runs the complete [UI workflow](../README.md#real-ui-walkthrough) using local inference,
+This runs the complete [LLooM Web workflow](../lloom_web/README.md#workflow) using local inference,
 not fixtures. Contributor manual testing on Windows completed a real run with `llama3.1:8b`
 and `nomic-embed-text`, context 8192 and one parallel request. Execution was slow. No hardware
 minimum, quality comparison or repeatable timing benchmark was established.
@@ -117,11 +117,11 @@ Never delete useful projects/databases to resolve precedence.
 
 ## 4. Finish entirely in the web UI
 
-Start the [frontend](../lloom_web/README.md#setup) in terminal C and open
+Start the [frontend](../lloom_web/README.md#local-development-without-docker) in terminal C and open
 http://localhost:3000/settings/models. Expect read-only developer configuration with
 `llama3.1:8b`, a local base URL, and **Credential configured**. Choose **Test Connection**
 without changing configuration. Do not choose Configure OpenAI instead and save unless
-switching that database intentionally. Follow the [eight-document walkthrough](../README.md#real-ui-walkthrough)
+switching that database intentionally. Follow the [LLooM Web workflow](../lloom_web/README.md#workflow)
 through upload, draft, explicit start, progress, results and exports. No manual execution or
 results API calls are required.
 

@@ -1,9 +1,10 @@
 # LLooM Web architecture and contracts
 
-Current implementation reference, consolidated from frontend integration phases 2.1-2.6
-and issue #52. Installation and the common demo live in the [root README](../README.md).
-[Testing](testing.md) owns verification commands; [limitations](known-limitations.md) owns
-unresolved defects. Original D1.1/D1.2 documents remain planning references, not complete schemas.
+Current implementation reference, consolidated from frontend integration phases 2.1-2.6,
+W1–W9 and issue #52. Start with the [LLooM Web README](../lloom_web/README.md); the root
+README documents the original Python library and notebooks. [Testing](testing.md) owns
+verification commands; [limitations](known-limitations.md) owns unresolved defects. Original
+D1.1/D1.2 documents remain historical planning references, not current API schemas.
 
 ## Components and sources of truth
 
@@ -48,10 +49,14 @@ Client validation prioritizes avoiding false rejection over exact pandas parity.
 boolean and missing-only datasets are rejected where unambiguous; ambiguous inference defers
 to backend validation. Named JSON dates, encodings, extreme numbers, nonstandard constants and
 permissive CSV parsing can differ. **Valid means client checks passed, not backend acceptance.**
-Uploads buffer data and have no application-level size cap. Form/files survive failures.
+Uploads buffer request/file content and are bounded by configurable W9 file, request, file-count,
+dataset-row, column, per-document-text, and aggregate-selected-text limits. Compose defaults are
+listed in `.env.production.example`; see [deployment configuration](../deploy/README.md#w9-resource-and-rate-limits).
+Form/files survive failures.
 Uniquely attributable filename errors attach to that file; ambiguous/unattributed errors remain
 at form level without blocking retry permanently. Fixture Add Dataset validates locally but
-does not save; real Add Dataset is disabled because no endpoint exists.
+does not save; authenticated real projects use the dataset-management API for upload, preview,
+additional uploads, and deletion. See [dataset management](dataset-management.md).
 
 ## Settings and models
 

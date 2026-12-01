@@ -1,7 +1,24 @@
 # Internal documentation
 
-Start with the [root README](../README.md) to install and demonstrate the current application.
-The following consolidate the integration reports formerly appended to the component READMEs:
+Start with the [LLooM Web README](../lloom_web/README.md) for the web application. The [root README](../README.md) remains the entry point for the original LLooM Python library and notebook interface.
+
+## Current references
+
+| Document | Responsibility |
+|---|---|
+| [Deployment and operations](../deploy/README.md) | Current Compose deployment, secrets, OAuth, storage, backup/restore and operations |
+| [Web architecture](web-architecture.md) | Current services, API boundaries, lifecycle, result semantics and security |
+| [Testing and acceptance](testing.md) | Current offline regression/browser setup and retained/performed verification records |
+| [Known limitations](known-limitations.md) | Current risks, defensive behavior and follow-ups |
+| [Account settings](account-settings.md) | Account deletion and retention behavior |
+| [Dataset management](dataset-management.md) | Dataset routes and lifecycle details |
+| [Run settings](run-settings.md) | Draft/run settings, deletion and concurrency details |
+| [API README](../lloom_api/README.md) | Backend setup, authentication and API behavior |
+| [Local models](../lloom_api/LOCAL_MODELS.md) | Optional local/developer Ollama setup |
+
+## Historical project records
+
+The following plans, integration notes, and reviews are retained in place for project history. They may describe intended work or an earlier implementation state; use the current references above and the implementation as the source of truth.
 
 | Document | Responsibility |
 |---|---|
@@ -16,9 +33,7 @@ Original planning/review material is retained for traceability:
 - [Develop review findings](develop-review-fixes.md)
 - [Deliverables](deliverables.md)
 
-These historical documents can describe work prospectively or name fixture types that are
-now separate API types. In particular, the old instruction to display FastAPI `detail` directly
-is superseded by the sanitization boundary. Widget assets now load lazily, and missing-score
-handling and score-cost estimation have been corrected since the review notes. Use current
-source/tests, Swagger and the architecture document for implemented behavior; do not interpret
-historical task lists as proof that execution/results are still unimplemented.
+In particular, the old instruction to display FastAPI `detail` directly is superseded by the
+sanitization boundary. Widget assets now load lazily, and missing-score handling and score-cost
+estimation have been corrected since the review notes. Do not interpret historical task lists
+as evidence that current features remain unimplemented.
