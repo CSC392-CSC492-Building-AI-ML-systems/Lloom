@@ -1,28 +1,28 @@
 # LLooM Web: Application Completion and Deployment Plan
 
-Revised after approval of the W1–W10 scope and baseline inspection on the local branch `docs/consolidate-developer-guides` at `56e35d755c0796013877174ded5ffc768a9c4c2d` (Nov 29, 2026). The local tree was clean. The branch tracks `origin/docs/consolidate-developer-guides`; `develop` is `2c7a4b4`. Inspection used a command-scoped Git safe-directory setting; global Git ownership protections were not changed.
+Baseline refreshed for W7 on Nov 30, 2026. `origin/develop` is `3e9ba64aa322f6f5510794bcb00d99681a7657bf`; W6 Run Settings is merged as PR #71. W1-W6 and F1-F6 are integrated. W7 work is on `feature/account-settings`, created from that develop baseline. Git ownership protections were handled with command-scoped safe-directory settings; global Git configuration was not changed.
 
-This document records the approved plan and implementation status. W1 and W2 are merged. W3 implementation has passed manual acceptance testing and is awaiting merge. Public deployment remains prohibited until essential W9 safeguards are complete.
+This document records the approved plan and implementation status. W1-W6 and F1-F6 are merged. W7 is in progress. Public deployment remains prohibited until essential W9 safeguards are complete.
 
 ## 1. Verified baseline
 
 ### 1.1 Application architecture
 
-- Next.js routes cover project creation/workspaces, run draft/review/edit/progress/results, and model settings (`lloom_web/src/app`). Server-side API handlers and clients live under `src/app/api` and `src/lib/api`.
-- FastAPI assembles project, settings, run, result, job, and health endpoints in `lloom_api/app/main.py`. Next currently proxies selected operations; production should retain that public boundary.
-- SQLite schema is created with `CREATE TABLE IF NOT EXISTS` in `lloom_api/app/db.py`; it has projects, datasets, runs, jobs, and a single global model-settings row. There is no versioned migration framework in the inspected code.
-- Dataset bytes are stored in SQLite `datasets.file_blob` (CSV/JSON source bytes). Run sessions are serialized into `runs.session_pickle` using Python pickle (`db.py`, `jobs.py`, `runs.py`). Therefore the initial persistent application data is principally the SQLite database file; do not introduce an upload volume without a specific storage change. Backups must include the DB and must be protected as sensitive data. Pickle must only be loaded from a trusted, access-controlled DB.
-- Jobs run in-process via `JobManager`; startup fails jobs interrupted by server shutdown. Compose should start one API process initially and bound concurrency. Do not add a broker until measurements require it.
-- Model settings currently support OpenAI through the UI/backend; local Ollama/developer provider support exists and is documented in `lloom_api/LOCAL_MODELS.md`. Hosted user runs must never fall back to operator credentials or local developer configuration.
-- `internal_docs/web-architecture.md` documents existing API shapes, fixture resolution, results and exports. `internal_docs/testing.md` documents offline testing.
-- Fixture examples are explicit: project IDs `1`, `2`, `3`, `fixture-project`, fixture project workspace and simulated runs/results. The architecture document says backend failures do not fall back to fixtures. Preserve that boundary; production must disable fixture routes or restrict them to non-sensitive read-only demo behavior behind explicit configuration.
-- Visible incomplete or cut-scope areas include inert Help/profile links, `Advanced settings are not implemented yet` in model settings, Outlier Details and Run Settings placeholder actions in results, Project Settings/Add Dataset entry points, and project import UI in `ProjectActions`. Inspect each before removing or wiring it. Do not remove analysis CSV/JSON exports or automatic concept review/selection.
+- Next.js routes cover project creation/workspaces, run draft/review/edit/progress/results, project and run settings, and model settings (`lloom_web/src/app`). Server-side API handlers and clients live under `src/app/api` and `src/lib/api`.
+- FastAPI assembles authentication, project, settings, run, result, job, and health endpoints in `lloom_api/app/main.py`. Next exposes selected same-origin operations; production should retain that public boundary.
+- SQLite schema is initialized with ordered schema versions (`PRAGMA user_version`, currently 3) in `lloom_api/app/db.py`; it has users, sessions, owned projects, datasets, runs, jobs, per-user encrypted model settings, a credential key-check sentinel, and legacy credential quarantine.
+- Dataset bytes are stored in SQLite `datasets.file_blob` (CSV/JSON source bytes). Run sessions are serialized into `runs.session_pickle` using Python pickle (`db.py`, `jobs.py`, `runs.py`). Therefore persistent application data is principally the SQLite database file. Backups must include the DB and be protected as sensitive data. Pickle must only be loaded from a trusted, access-controlled DB.
+- Jobs run in-process via `JobManager`; startup fails jobs interrupted by server shutdown. Compose should start one API process initially. Do not add a broker until measurements require it.
+- Model settings support OpenAI through the UI/backend; local Ollama/developer provider support exists and is documented in `lloom_api/LOCAL_MODELS.md`. Hosted users never fall back to operator credentials or local developer configuration.
+- `internal_docs/web-architecture.md` documents API shapes, fixture resolution, results and exports. `internal_docs/testing.md` documents offline testing.
+- Fixture examples are explicit: project IDs `1`, `2`, `3`, `fixture-project`, fixture workspace and simulated runs/results. Backend failures do not fall back to fixtures. Preserve that boundary; production must gate fixtures from real account mutations.
+- Remaining out-of-scope/incomplete areas include Help/Documentation/About navigation, Advanced Model Settings, Outlier Details, and project import. Do not remove analysis CSV/JSON exports or automatic concept review/selection.
 
-### 1.2 F1–F6 integration status
+### 1.2 F1-F6 integration status
 
-The branch contains no proposed F1–F6 fixes from the supplied D1 plan. Inspected evidence includes: `review_merge` still appears at the existing implementation; `workbench.py` still calculates `floor(target_n_concepts / est_n_clusters)` and shrinks later rounds with `floor(... * 0.75)`; `runs.py` still calls `score(score_all=True)`; `runs.py` has `validate_configuration` but no `validate_rows`; F6 constants/messages are absent. The F3 results serialization path and F2 unique-name helper also have no corresponding additions. This verifies absence in this checkout, not PR status elsewhere. Check `develop`/open PRs before touching overlapping files.
+F1-F6 are integrated in the current `develop` baseline. Merge history includes F1 (#60), F2 (#62), F3, F4 (#67), F5 (#63), and F6 (#66). Current code contains F4 row validation and F6 failed-run behavior. Earlier pre-merge findings retained in historical phase notes below are not evidence of the current branch state.
 
-Relevant conflict hotspots: `lloom_api/app/runs.py` for F4–F6 and run management; `lloom_api/app/db.py` for ownership, migrations, account deletion and settings; `text_lloom/src/text_lloom/workbench.py` for F5; `concept_induction.py` for F1/F2. Coordinate with defect owners and land F1–F6 before final acceptance.
+W7 touches `lloom_api/app/auth.py`, `settings.py`, and `db.py`; resource concurrency protections in `projects.py`, `runs.py`, and `jobs.py` must remain intact.
 
 ## 2. Architectural decisions
 
@@ -42,7 +42,7 @@ Effort: S (small), M (medium), L (large). Branch suggestions are illustrative; i
 
 ### Phase 0 — Baseline and coordination
 
-- **Objective:** verify active `develop`, pending F1–F6 PRs, worktree and API contracts immediately before coding.
+- **Objective:** verify refreshed `develop`, W6 integration, F1-F6 integration, worktree, and API contracts immediately before feature work.
 - **Changes:** none required. Confirm migration tooling and session-cookie forwarding behavior in deployed Next/FastAPI topology.
 - **Tests/acceptance:** record clean baseline; run existing offline suite; agree on sequencing and endpoint compatibility.
 - **Dependencies/security:** precedes all implementation. No auth bypass in production.
@@ -69,7 +69,7 @@ Effort: S (small), M (medium), L (large). Branch suggestions are illustrative; i
 - **Acceptance:** Google first login provisions account; subsequent login identifies same subject; logout invalidates session; private routes reject anonymous requests; no live Google required for CI.
 - **Dependencies/PR:** after Phase 1; `auth-google-sessions`; M.
 
-### Phase 3 — W3 ownership and credential isolation (implementation complete; merge pending)
+### Phase 3 - W3 ownership and credential isolation (merged, PR #68)
 
 - **Database:** migration 3 adds nullable project ownership; dataset, run, job, result, and export access inherits ownership through project relationships. It adds same-project run/dataset integrity triggers, encrypted per-user model settings, a credential key-check sentinel, and encrypted quarantine for legacy global credentials. Legacy projects remain unowned until explicit local CLI adoption. Migration stops on inconsistent legacy relationships without rewriting them.
 - **Authorization:** project creation derives the owner only from the authenticated session. All project/run/job/results/export queries and mutations are owner-scoped and return consistent 404s for inaccessible records. Checks precede serialized-session loading, provider construction, and background execution. Next forwards session cookies; FastAPI remains the authorization authority.
@@ -79,53 +79,53 @@ Effort: S (small), M (medium), L (large). Branch suggestions are illustrative; i
 - **Tests/acceptance:** 373 backend/LLooM tests passed in Docker; 40 frontend tests passed; frontend lint/typecheck/format/build passed. Manual two-account ownership and settings acceptance passed. Docker persistence, backup/restore, wrong-key rejection, and logout checks passed. No live Google calls or paid provider requests were used for automated tests.
 - **Scope boundary:** account deletion and credential clearing remain W7 work. W3 does not add user-facing management pages.
 - **Files:** migration/database helpers, credentials module, local adoption CLI, resource routers/job manager/settings, tests, environment templates, and deployment/API documentation.
-- **Dependencies/conflicts:** F4 PR #67 was merged into `develop` before W3 integration. F6 PR #66 remains open and non-mergeable; coordinate overlap in `runs.py`, `jobs.py`, and `lloom_api/README.md` before resolving it. W3 contains no F6 implementation.
-- **Acceptance/PR:** no cross-account access or credential fallback/leak; legacy resources remain inaccessible until adopted; manual acceptance passed. Branch `feature/user-resource-isolation`; merge is pending.
+- **Dependencies/conflicts:** F4 PR #67 and F6 PR #66 are merged; W3 is merged as PR #68.
+- **Acceptance/PR:** no cross-account access or credential fallback/leak; legacy resources remain inaccessible until adopted; manual acceptance passed. Branch `feature/user-resource-isolation`; merged as PR #68.
 
-### Phase 4 — W4 Project Settings (separate PR)
+### Phase 4 - W4 Project Settings (merged, PR #69)
 
-- **Status:** Implemented on `feature/project-settings`; all 11 manual acceptance checks passed; merge is pending.
+- **Status:** Implemented on `feature/project-settings`; all 11 manual acceptance checks passed; merged as PR #69.
 - **API:** Authenticated, CSRF-protected `PATCH /projects/{id}` validates and normalizes name/description, and `DELETE /projects/{id}` removes jobs, runs, datasets, and project rows transactionally. Missing or foreign projects return 404; Pending/Running work returns 409.
 - **Concurrency and ownership:** Project ownership is checked under `BEGIN IMMEDIATE`. Deletion serializes with run start; deletion-first prevents work submission, while start-first leaves active work protected. Draft creation/update revalidate ownership and dataset associations after estimation and before writing.
 - **UI:** Dedicated settings page edits name/description, shows creation/last-opened dates and dataset/run counts, preserves unsaved edits after failed saves, requires the persisted project name for deletion, and returns to the dashboard after deletion. Fixture projects remain read-only.
 - **Verification:** 387 backend/LLooM regression tests passed; final focused project-settings/authentication tests passed (34); 44 frontend tests and frontend lint/typecheck/format checks passed; production frontend and Docker images built. Docker smoke verified authenticated BFF update/delete and persistence across API container recreation. Its multipart upload harness was incomplete; project creation through upload was verified in all 11 manual acceptance checks.
 - **Deletion limitation:** Deletion removes records from the live database but does not guarantee erasure from historical backups or freed SQLite pages.
-- **Dependencies/conflicts:** W3 ownership helpers are reused. F6 PR #66 remains open; W4's `runs.py` changes are limited to draft persistence checks after estimation, separate from F6's `work()` changes. Recheck and resolve any textual overlap during integration.
-- **PR/effort:** `feature/project-settings`; merge pending.
+- **Dependencies/conflicts:** W3 ownership helpers are reused; F6 PR #66 is merged.
+- **PR/effort:** `feature/project-settings`; merged as PR #69.
 
-### Phase 5 — W5 Dataset management (separate PR)
+### Phase 5 - W5 Dataset management (merged, PR #70)
 
-- **Status:** Implemented on `feature/dataset-management`; manual acceptance was reported as successful overall, with individual checks not recorded here; merge is pending.
+- **Status:** Implemented on `feature/dataset-management`; manual acceptance was reported as successful overall, with individual checks not recorded here; merged as PR #70.
 - **API:** owner-scoped `POST /projects/{id}/datasets` reuses project-creation CSV/JSON parsing and metadata validation. Batches validate fully before transactional insertion. `DELETE /projects/{id}/datasets/{datasetId}` uses `BEGIN IMMEDIATE`, returns 404 for inaccessible resources, and returns 409 whenever any run references the dataset.
 - **UI:** Add Dataset uses the existing dialog, selection hook and validation worker. The project workspace shows dataset previews and deletion actions, refreshes after changes, explains reference restrictions, and presents an empty state with run creation disabled when no datasets remain. Demo projects remain read-only.
 - **Concurrency and rollback:** Upload rechecks project ownership under the write lock after parsing. Dataset deletion serializes against project deletion and run association writes. Batch insert and delete failures roll back transactionally. No schema migration was needed.
 - **Verification:** 419 backend/LLooM tests and 77 focused backend tests passed on the F6-integrated baseline; 49 frontend tests plus lint, typecheck and formatting checks passed. Production frontend build passed. Isolated Docker smoke exercised development login, project creation, multipart CSV+JSON upload through the Next.js BFF, project/run-page refresh, dataset deletion, and persistence of a project and dataset across container removal/recreation. Browser-level manual acceptance details were not independently recorded.
 - **Deletion limitation:** Deletion removes the dataset from the live database but does not guarantee erasure from historical backups or freed SQLite pages. Upload/resource limits remain deferred to W9.
 - **Dependencies/conflicts:** W3 ownership helpers and W4 transaction patterns are reused. F6 PR #66 is merged into `develop`; W5 does not edit `runs.py`.
-- **PR/effort:** `feature/dataset-management`; merge pending.
+- **PR/effort:** `feature/dataset-management`; merged as PR #70.
 
-### Phase 6 - W6 Run Settings and management (implementation complete; merge pending)
+### Phase 6 - W6 Run Settings and management (merged, PR #71)
 
-- **Status:** Implemented on `feature/run-settings`; manual acceptance was reported as satisfactory; merge is pending. This records the overall acceptance report and does not claim that every individual check was separately reported.
+- **Status:** Implemented on `feature/run-settings`; manual acceptance was reported as satisfactory and merged as PR #71.
 - **API:** `PATCH /runs/{id}/metadata` trims and validates names, rejects extra fields, and changes only the name and existing `updated_at` timestamp. Existing `PATCH /runs/{id}` draft configuration behavior remains; saving a stale editor preserves the persisted run name. `DELETE /runs/{id}` returns 404 for inaccessible runs and 409 when the run or any associated job is Pending or Running.
 - **Deletion and concurrency:** Deletion takes `BEGIN IMMEDIATE`, removes jobs and the run row transactionally, and preserves projects, datasets, unrelated runs, accounts, and settings. Run start/retry, cancellation, draft updates, and project/dataset deletion serialize through SQLite write transactions. Workers do not write after committing terminal state; queued cancelled jobs exit without resurrecting deleted runs. No migration was needed.
 - **Duplicate as Draft:** Reuses the existing draft creation endpoint, creates a new run/session, and recalculates estimates using current model settings. It copies only the dataset and supported analysis configuration; it does not copy jobs, execution history, costs, concepts, scores, or results, and it never starts automatically.
 - **UI:** Adds `/projects/{projectId}/runs/{runId}/settings`, settings navigation in project run rows and results, configuration and execution metadata, rename, Duplicate as Draft, and persisted-name deletion confirmation. Draft configuration links to the existing editor; non-Draft configuration is read-only. Fixture projects remain outside authenticated mutations.
 - **Verification:** 259 backend tests, 188 LLooM library tests, and 54 frontend tests passed. Frontend typecheck, lint, formatting, and production build passed. Isolated Docker smoke verified development authentication, project creation, dataset upload, run rename, session/data persistence across container removal and recreation, BFF run deletion, and preservation of the project/dataset. The smoke used a synthetic Draft run inserted into the isolated test database for settings/deletion checks; it did not execute generation or scoring through Docker. Manual acceptance was reported satisfactory; individual checks are not enumerated here.
 - **Deletion limitation:** Removing a run deletes it from the live SQLite database but does not guarantee forensic erasure from freed SQLite pages, WAL files, filesystem snapshots, or historical backups.
-- **PR/effort:** `feature/run-settings`; merge pending.
+- **PR/effort:** `feature/run-settings`; merged as PR #71.
 
-### Phase 7 — W7 Account Settings (separate PR)
+### Phase 7 — W7 Account Settings (PR merge pending)
 
-- **UI:** real authenticated Google profile, logout, user-specific model/provider state, explicit key removal, account deletion with clear consequences and confirmation.
-- **Backend:** account/session endpoints from Phase 3 surfaced through UI; model settings already owner-scoped. Never return the key. Account deletion revokes sessions and safely cleans owned data.
-- **Tests:** fake account profile, logout, key set/clear/status, deletion and session invalidation without Google network.
-- **Dependencies/acceptance:** Phases 2–3; account removal is functional and cannot strand active jobs.
-- **PR/effort:** `account-settings`; M.
+- **Status:** implementation and manual acceptance are complete; PR merge is pending.
+- **UI:** authenticated account information, logout, user-specific model/provider state, explicit credential removal, and account deletion with clear consequences and typed confirmation.
+- **Backend:** owner-scoped credential removal; transactional deletion of owned resources; active-work protection; session revocation and cookie clearing. No key or encryption secret is returned.
+- **Verification:** focused and full test results are recorded in the implementation report; isolated Docker smoke and manual acceptance passed.
+- **PR/effort:** `feature/account-settings`; M.
 
 ### Phase 8 — W8 Navigation and scope cleanup
 
-- **Audit/action:** implement project search over owned projects and Open Project navigation; wire Help/Documentation/About to real content or remove links; implement Outlier Details if available result payload suffices, otherwise remove misleading control. Remove manual concept create/edit/select/rescore UI, Advanced Model Settings placeholder, archive import/export and unsupported custom grouping/bin controls. Preserve automatic pipeline review/selection and result CSV/JSON.
+- **Audit/action:** centre API & Model Settings to match Account Settings. Standardize settings-page layout, maximum content width, header alignment, and spacing. Remove the redundant Open Project button and Import Project (project import/export is out of scope). Implement dashboard search by project name and description using existing project summaries. Remove the Advanced Model Settings placeholder. Complete Help/About navigation. Audit remaining non-functional controls and placeholders. Preserve automatic pipeline review/selection and result CSV/JSON.
 - **Fixtures:** retain explicit fixture demos for development/testing; production must not authenticate through fixture identities or expose fabricated content as real user data. Prefer build/runtime gate plus backend auth on all real data routes.
 - **Tests/acceptance:** every control navigates or operates truthfully; fixture routes unavailable or clearly segregated in production; auth applies on direct URLs.
 - **Dependencies/PR:** auth routing settled; `ui-navigation-scope-cleanup`; S–M.
@@ -143,21 +143,21 @@ Effort: S (small), M (medium), L (large). Branch suggestions are illustrative; i
 
 - **Steps:** production clean DB initialization/migrations; DNS, Caddy HTTPS, Google production OAuth callback; persistence and backup restore; restart/recovery; two-account isolation; project/dataset/run lifecycle; complete authenticated analysis; CSV/JSON exports; resource/performance measurements; final docs and reproducible demonstration.
 - **Provider calls:** one bounded real-provider smoke test only after explicit spending approval and budget; no paid CI calls.
-- **Coordination:** run F1–F6 regression suite after fixes merge; verify notebook compatibility and research deliverables.
+- **Coordination:** F1-F6 are integrated; run the complete regression suite at final acceptance and verify notebook compatibility and research deliverables.
 - **Acceptance:** HTTPS, private FastAPI, persistent/restore-tested data, no cross-account access, no operator-key use, completed workflow, exports, restart safety and VPS capacity demonstrated.
 - **PR/effort:** `acceptance-vps-launch`; M.
 
 ## 4. Priorities, risks and unresolved decisions
 
-1. Confirm `develop` and F1–F6 PR status; this inspected branch is documentation-only relative to `develop` and lacks those fixes.
-2. Implement W1 migration foundation and deployment boundary, then W2 auth, then W3 ownership before management APIs.
-3. Land W4/W5 and W6/W7 as separate PRs as requested; W8 can run in parallel after route/auth conventions stabilize.
+1. W1-W7 and F1-F6 are implemented; W7 manual acceptance is complete and PR merge is pending.
+2. After W7 merges, proceed with W8 navigation/scope cleanup and W9 safeguards before W10 acceptance.
+3. Keep W7 isolated from W8-W10 and do not publish or deploy as part of this phase.
 4. Enforce W9 essential limits throughout; complete W10 only after F1–F6 and research deliverables are ready.
 
-Resolve before implementation: cookie forwarding behavior and CSRF token propagation across Next handlers; local database treatment for pre-auth projects (preserve without assigning ownership); selected migration library/rollback policy; credential encryption/key rotation and recovery; exact data deletion and backup retention policy; measured VPS sizing and upload/run limits; whether Outlier Details is worth implementing.
+W7 implementation decisions: use the existing session/CSRF boundary and SQLite schema; do not restore deleted resources on Google re-registration; retain the existing backup and forensic-erasure limitations.
 
 Major risks are SQLite write contention under concurrent jobs, in-process work lost on restart, unbounded LLM spend, accidental use of operator credentials, session-cookie/CSRF mistakes, and unsafe handling of pickle data. Keep initial deployment single-node/single-process with strict limits; add infrastructure only when measured need warrants it.
 
-## 5. Readiness to begin W1
+## 5. W7 baseline and completion
 
-The repository baseline is sufficiently understood to start W1 planning/implementation after the plan is approved. The Git blocker is resolved without global configuration changes. Before coding, recheck the actual `develop` checkout and F1–F6 integration state, since this verified branch is `docs/consolidate-developer-guides`, not `develop`. W1 should first verify DB path, temporary upload handling, migration behavior on a copied local DB, and SQLite backup consistency; it must not mutate or reset existing development data.
+W7 started from the verified W6 merge at `3e9ba64`; the branch was created from refreshed `develop`. Implementation and manual acceptance are complete on `feature/account-settings`; PR merge is pending. Tests used isolated temporary databases and mocked providers. The existing development database was not modified.

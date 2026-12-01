@@ -7,7 +7,7 @@ from urllib.parse import quote, urlsplit, urlunsplit
 from fastapi import APIRouter, Body, HTTPException, Request, Depends
 from pydantic import BaseModel, ConfigDict, SecretStr, field_validator
 
-from app.db import get_user_model_settings, save_user_model_settings, transaction
+from app.db import get_user_model_settings, save_user_model_settings, transaction, user_exists
 from app.credentials import CredentialKeyError, encryption_key
 from text_lloom.llm import DEFAULT_MODEL_NAMES, build_models, default_models, read_env_settings
 from text_lloom.llm_openai import MODEL_INFO
@@ -38,6 +38,7 @@ class SettingsResponse(BaseModel):
     provider: Literal["openai", "other"]
     model: str
     hasKey: bool
+    credentialSource: Literal["saved", "development", "none"]
     baseUrl: str | None = None
 
 
@@ -74,19 +75,23 @@ def read_configuration(db_path: str, user: dict, auth_settings=None) -> dict:
     if saved is not None:
         if saved["provider"] != "openai" or saved["model"] not in CHAT_MODELS | {"default"} or not isinstance(saved["api_key"], str):
             raise HTTPException(400, "Invalid saved model settings. Save a supported provider and model.")
-        return {"provider": "openai", "model": saved["model"], "api_key": saved["api_key"], "base_url": OPENAI_URL}
+        return {"provider": "openai", "model": saved["model"], "api_key": saved["api_key"], "base_url": OPENAI_URL,
+                "credential_source": "saved"}
     is_local_developer = (user.get("identity_provider") == "development" and auth_settings is not None
                           and auth_settings.app_env == "development" and auth_settings.dev_auth_bypass)
     if not is_local_developer:
-        return {"provider": "openai", "model": "default", "api_key": "", "base_url": OPENAI_URL}
+        return {"provider": "openai", "model": "default", "api_key": "", "base_url": OPENAI_URL,
+                "credential_source": "none"}
     try:
         config = read_env_settings(os.environ)
     except (ValueError, TypeError):
         raise HTTPException(400, "Invalid LLM_* configuration. Check the required settings and numeric values.") from None
     if config is not None:
         validate_environment(config)
-        return {**config, "provider": "other"}
-    return {"provider": "openai", "model": "default", "api_key": os.environ.get("OPENAI_API_KEY", ""), "base_url": OPENAI_URL}
+        return {**config, "provider": "other", "credential_source": "development"}
+    api_key = os.environ.get("OPENAI_API_KEY", "")
+    return {"provider": "openai", "model": "default", "api_key": api_key, "base_url": OPENAI_URL,
+            "credential_source": "development" if api_key.strip() else "none"}
 
 
 def settings_response(config: dict) -> SettingsResponse:
@@ -104,7 +109,8 @@ def settings_response(config: dict) -> SettingsResponse:
         for secret in (key, os.environ.get("OPENAI_API_KEY"), os.environ.get("LLM_API_KEY")):
             if secret:
                 base_url = base_url.replace(secret, "[redacted]").replace(quote(secret, safe=""), "[redacted]")
-    return SettingsResponse(provider=config["provider"], model=config["model"], hasKey=bool(key.strip()), baseUrl=base_url)
+    return SettingsResponse(provider=config["provider"], model=config["model"], hasKey=bool(key.strip()),
+                            credentialSource=config.get("credential_source", "none"), baseUrl=base_url)
 
 
 @provider_diagnostics
@@ -132,7 +138,8 @@ def supplied_configuration(body: ModelSettings, connection, user_id: str) -> dic
         if saved is None or saved["provider"] != "openai" or not isinstance(saved["api_key"], str) or not saved["api_key"].strip():
             raise HTTPException(400, "Enter an API key. A blank key can only preserve a previously saved UI key.")
         key = saved["api_key"]
-    return {"provider": "openai", "model": body.model, "api_key": key, "base_url": OPENAI_URL}
+    return {"provider": "openai", "model": body.model, "api_key": key, "base_url": OPENAI_URL,
+            "credential_source": "saved"}
 
 
 @provider_diagnostics
@@ -184,13 +191,25 @@ def write_model_settings(body: ModelSettings, request: Request, user: dict = Dep
     if key is None:
         raise HTTPException(503, "Model credential storage is not configured.")
     try:
-        with transaction(request.app.state.db_path) as connection:
+        with transaction(request.app.state.db_path, immediate=True) as connection:
+            if not user_exists(connection, user["id"]):
+                raise HTTPException(401, "Your session has expired. Sign in again.")
             config = supplied_configuration(body, connection, user["id"])
             response = settings_response(config)
             save_user_model_settings(connection, user["id"], config["provider"], config["model"], config["api_key"], key)
     except CredentialKeyError:
         raise HTTPException(503, "Saved model credentials are unavailable. Contact the administrator.") from None
     return response
+
+
+@router.delete("", status_code=204)
+def remove_model_credentials(request: Request, user: dict = Depends(require_authenticated)):
+    """Idempotently remove this user's saved encrypted provider credential."""
+    with transaction(request.app.state.db_path, immediate=True) as connection:
+        if not user_exists(connection, user["id"]):
+            raise HTTPException(401, "Your session has expired. Sign in again.")
+        connection.execute("DELETE FROM user_model_settings WHERE user_id=?", (user["id"],))
+    return None
 
 
 @router.post("/test", response_model=TestResponse)

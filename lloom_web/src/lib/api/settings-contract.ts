@@ -2,6 +2,7 @@ export type ModelMetadata = {
     provider: "openai" | "other";
     model: string;
     hasKey: boolean;
+    credentialSource: "saved" | "development" | "none";
     baseUrl?: string;
 };
 export type ModelSettingsInput = { provider: "openai"; model: string; apiKey: string };
@@ -14,6 +15,9 @@ export function isModelMetadata(value: unknown): value is ModelMetadata {
         (item.provider === "openai" || item.provider === "other") &&
         typeof item.model === "string" &&
         typeof item.hasKey === "boolean" &&
+        (item.credentialSource === "saved" ||
+            item.credentialSource === "development" ||
+            item.credentialSource === "none") &&
         (item.baseUrl === undefined || typeof item.baseUrl === "string")
     );
 }

@@ -45,8 +45,13 @@ function metadata(result: unknown) {
         provider: result.provider,
         model: result.model,
         hasKey: result.hasKey,
+        credentialSource: result.credentialSource,
         ...(result.baseUrl === undefined ? {} : { baseUrl: result.baseUrl }),
     };
+}
+
+export async function removeModelCredentials(): Promise<void> {
+    await requestJson("/settings/models", { method: "DELETE", cache: "no-store" });
 }
 
 export async function saveModelSettings(body: unknown) {

@@ -16,7 +16,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response, 
 from fastapi.responses import JSONResponse
 from starlette.middleware.sessions import SessionMiddleware
 
-from app.db import transaction
+from app.db import delete_user_records, transaction, user_exists, user_has_active_work
 
 SESSION_COOKIE = "lloom_session"
 CSRF_COOKIE = "lloom_csrf"
@@ -210,7 +210,7 @@ def _new_session(request: Request, user_id: str, old_session_token: str | None =
     csrf_token = secrets.token_urlsafe(32)
     now = _now()
     expires_at = _timestamp(now + timedelta(days=7))
-    with transaction(request.app.state.db_path) as connection:
+    with transaction(request.app.state.db_path, immediate=True) as connection:
         if old_session_token:
             connection.execute("DELETE FROM sessions WHERE token_hash = ?", (_hash(old_session_token),))
         connection.execute(
@@ -343,7 +343,7 @@ def read_current_user(request: Request):
     user, _ = _read_session(request, check_csrf=False)
     return _no_store(
         JSONResponse(
-            {"id": user["id"], "name": user["name"], "email": user["email"], "emailVerified": bool(user["email_verified"]), "picture": user["picture_url"]}
+            {"id": user["id"], "identityProvider": user["identity_provider"], "name": user["name"], "email": user["email"], "emailVerified": bool(user["email_verified"]), "picture": user["picture_url"]}
         )
     )
 
@@ -353,6 +353,23 @@ def logout(request: Request, user: dict = Depends(require_authenticated)):
     token = request.cookies.get(SESSION_COOKIE, "")
     with transaction(request.app.state.db_path) as connection:
         connection.execute("DELETE FROM sessions WHERE token_hash=?", (_hash(token),))
+    output = Response(status_code=status.HTTP_204_NO_CONTENT)
+    _clear_auth_cookies(output, request.app.state.auth_settings)
+    return _no_store(output)
+
+
+@router.delete("/account", status_code=status.HTTP_204_NO_CONTENT)
+def delete_account(request: Request, user: dict = Depends(require_authenticated)):
+    """Permanently remove this LLooM account and its application data."""
+    with transaction(request.app.state.db_path, immediate=True) as connection:
+        if not user_exists(connection, user["id"]):
+            raise HTTPException(status_code=401, detail="Your session has expired. Sign in again.")
+        if user_has_active_work(connection, user["id"]):
+            raise HTTPException(
+                status_code=409,
+                detail="An analysis is pending or running. Wait for it to finish or cancel it before deleting your account.",
+            )
+        delete_user_records(connection, user["id"])
     output = Response(status_code=status.HTTP_204_NO_CONTENT)
     _clear_auth_cookies(output, request.app.state.auth_settings)
     return _no_store(output)

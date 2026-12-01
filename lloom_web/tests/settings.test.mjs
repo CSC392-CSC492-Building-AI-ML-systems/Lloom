@@ -38,7 +38,7 @@ test("project summaries contain no costs; separate fixtures retain nulls and his
 
 test("settings routes forward saved and unsaved requests safely without caching or retries", async (t) => {
     const calls = [];
-    let body = { provider: "openai", model: "default", hasKey: true, apiKey: "never-return-this" };
+    let body = { provider: "openai", model: "default", hasKey: true, credentialSource: "saved", apiKey: "never-return-this" };
     t.mock.method(globalThis, "fetch", async (url, init) => {
         calls.push({ url, init });
         return Response.json(body);
@@ -81,17 +81,31 @@ test("developer metadata and unconfigured states are preserved; malformed metada
         provider: "other",
         model: "arbitrary-local-model",
         hasKey: true,
+        credentialSource: "development",
         baseUrl: "http://localhost:1234/v1",
     };
     t.mock.method(globalThis, "fetch", async () => Response.json(body));
     const route = sourceLoader()("app/api/settings/models/route.ts");
     assert.equal((await (await route.GET()).json()).model, "arbitrary-local-model");
-    body = { provider: "openai", model: "default", hasKey: false };
+    body = { provider: "openai", model: "default", hasKey: false, credentialSource: "none" };
     assert.equal((await (await route.GET()).json()).hasKey, false);
     body = { apiKey: "unsafe-response" };
     const response = await route.GET();
     assert.equal(response.status, 502);
     assert.doesNotMatch(await response.text(), /unsafe-response/);
+});
+
+test("credential removal forwards DELETE and returns an empty no-store response", async (t) => {
+    let call;
+    t.mock.method(globalThis, "fetch", async (url, init) => {
+        call = { url, init };
+        return new Response(null, { status: 204 });
+    });
+    const route = sourceLoader()("app/api/settings/models/route.ts");
+    const response = await route.DELETE();
+    assert.equal(response.status, 204);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    assert.equal(call.init.method, "DELETE");
 });
 
 test("errors are allowlisted and backend validation never reflects submitted secrets", async (t) => {

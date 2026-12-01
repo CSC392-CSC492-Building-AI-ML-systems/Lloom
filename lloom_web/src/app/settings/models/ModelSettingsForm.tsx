@@ -107,7 +107,7 @@ export default function ModelSettingsForm() {
         const nextErrors: FieldErrors = {};
         if (!modelOptions.some((option) => option.value === model))
             nextErrors.model = "Select a supported model.";
-        if (!apiKey.trim() && (!metadata?.hasKey || replaceDeveloper))
+        if (!apiKey.trim() && (metadata?.credentialSource !== "saved" || replaceDeveloper))
             nextErrors.key = "Enter an API key.";
         setErrors(nextErrors);
         if (nextErrors.model) modelControl.current?.focus();
@@ -274,9 +274,11 @@ export default function ModelSettingsForm() {
                         {pending === "load"
                             ? "Loading settings..."
                             : metadata
-                              ? metadata.hasKey
-                                  ? "Credential configured."
-                                  : "No credential configured."
+                              ? metadata.credentialSource === "saved"
+                                  ? "Saved credential configured."
+                                  : metadata.credentialSource === "development"
+                                    ? "Developer environment configuration active."
+                                    : "No credential configured."
                               : ""}
                     </p>
                     {loadError && (
