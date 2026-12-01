@@ -17,6 +17,11 @@ export async function POST(request: Request, context: { params: Promise<{ projec
         return NextResponse.json(await saveDraft(projectId, body), { status: 201, headers });
     } catch (error) {
         const failure = draftFailure(error);
-        return NextResponse.json(failure.body, { status: failure.status, headers });
+        return NextResponse.json(failure.body, {
+            status: failure.status,
+            headers: failure.retryAfter
+                ? { ...headers, "Retry-After": failure.retryAfter }
+                : headers,
+        });
     }
 }

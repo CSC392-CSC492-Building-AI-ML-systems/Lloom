@@ -19,6 +19,8 @@ test("dataset upload BFF forwards multipart data and refreshes project routes", 
     const calls = [];
     t.mock.method(globalThis, "fetch", async (url, init) => {
         calls.push({ url, init });
+        if (String(url).endsWith("/limits"))
+            return Response.json({ requestBodyBytes: 20 * 1024 * 1024 });
         return Response.json({ datasets: [{ id: "d2", name: "extra.csv" }] }, { status: 201 });
     });
     const load = sourceLoader();
@@ -30,10 +32,11 @@ test("dataset upload BFF forwards multipart data and refreshes project routes", 
         { params: Promise.resolve({ projectId: "p1" }) },
     );
     assert.equal(response.status, 201);
-    assert.equal(calls.length, 1);
-    assert.ok(calls[0].init.body instanceof FormData);
-    assert.match(calls[0].url, /\/projects\/p1\/datasets$/);
-    assert.equal(calls[0].init.cache, "no-store");
+    assert.equal(calls.length, 2);
+    assert.match(calls[1].url, /\/projects\/p1\/datasets$/);
+    assert.equal(calls[1].init.cache, "no-store");
+    assert.ok(calls[1].init.body instanceof ReadableStream);
+    assert.match(await new Response(calls[1].init.body).text(), /hello/);
     assert.ok(load.revalidatedPaths.some(([path]) => path === "/projects/p1"));
     assert.ok(load.revalidatedPaths.some(([path]) => path === "/projects/p1/runs/new"));
 });

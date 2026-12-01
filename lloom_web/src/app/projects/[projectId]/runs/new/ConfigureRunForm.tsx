@@ -11,7 +11,7 @@ import { validateConfiguration } from "./run-configuration";
 import type { RunConfiguration } from "./run-configuration";
 import RunWorkflowSteps from "./RunWorkflowSteps";
 import { runFieldErrors, runFromApi } from "@/lib/api/run-contract";
-import type { ConfigurationErrors } from "./run-configuration";
+import type { AnalysisLimits, ConfigurationErrors } from "./run-configuration";
 
 export default function ConfigureRunForm({
     backend = false,
@@ -37,8 +37,38 @@ export default function ConfigureRunForm({
     const [navigating, startNavigation] = useTransition();
     const [ambiguous, setAmbiguous] = useState(false);
     const [modelError, setModelError] = useState(false);
+    const [resourceLimits, setResourceLimits] = useState<AnalysisLimits>();
     const operation = useRef<AbortController | null>(null);
     const pending = saving || navigating;
+    useEffect(() => {
+        if (!backend) return;
+        let active = true;
+        void fetch("/api/limits", { cache: "no-store" })
+            .then((response) => (response.ok ? response.json() : null))
+            .then((value: unknown) => {
+                if (
+                    active &&
+                    typeof value === "object" &&
+                    value !== null &&
+                    "targetConceptsMin" in value &&
+                    "targetConceptsMax" in value &&
+                    "seedPhraseChars" in value &&
+                    Number.isSafeInteger(value.targetConceptsMin) &&
+                    Number.isSafeInteger(value.targetConceptsMax) &&
+                    Number.isSafeInteger(value.seedPhraseChars)
+                ) {
+                    setResourceLimits({
+                        targetConceptsMin: Number(value.targetConceptsMin),
+                        targetConceptsMax: Number(value.targetConceptsMax),
+                        seedPhraseChars: Number(value.seedPhraseChars),
+                    });
+                }
+            })
+            .catch(() => undefined);
+        return () => {
+            active = false;
+        };
+    }, [backend]);
     useEffect(
         () => () => {
             operation.current?.abort();
@@ -48,7 +78,7 @@ export default function ConfigureRunForm({
     );
     const formRef = useRef<HTMLFormElement>(null);
     const errors = {
-        ...(submitted ? validateConfiguration(configuration, datasetFixtures) : {}),
+        ...(submitted ? validateConfiguration(configuration, datasetFixtures, resourceLimits) : {}),
         ...serverErrors,
     };
 
@@ -64,7 +94,7 @@ export default function ConfigureRunForm({
         event.preventDefault();
         if (operation.current || navigating) return;
         setSubmitted(true);
-        const validation = validateConfiguration(configuration, datasetFixtures);
+        const validation = validateConfiguration(configuration, datasetFixtures, resourceLimits);
         const firstError = Object.keys(validation)[0];
         if (firstError) {
             setNotice("Check the highlighted configuration fields.");
@@ -117,6 +147,10 @@ export default function ConfigureRunForm({
                         "This run is no longer a Draft. Return to the project to check its status.",
                     );
                 else if (response.status === 404) setNotice("Run or project not found.");
+                else if (response.status === 429)
+                    setNotice(
+                        "Too many draft requests. Wait briefly before creating or updating another draft.",
+                    );
                 else {
                     setNotice("Unable to save the draft. Check the backend and try again.");
                     setAmbiguous(true);
@@ -174,6 +208,7 @@ export default function ConfigureRunForm({
                     configuration={configuration}
                     errors={errors}
                     onChange={onChange}
+                    limits={backend ? resourceLimits : undefined}
                 />
             </fieldset>
             <RunWorkflowSteps currentStep={1} />

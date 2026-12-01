@@ -1,6 +1,7 @@
 from __future__ import annotations
 import io
 import json
+import csv
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
@@ -19,6 +20,7 @@ from fastapi import (
 )
 from pydantic import BaseModel, ConfigDict
 from app.auth import require_authenticated
+from app.limits import rate_limited
 
 from app.db import (
     create_dataset,
@@ -61,25 +63,54 @@ def time_now() -> str:
 
 # checks uploaded files usability, then takes the file and returns a tuple.
 # Tuple in the format of (file type label, the raw bytes, the parsed table).
-async def parse_dataset(upload: UploadFile) -> tuple[str, bytes, pd.DataFrame]:
-    # uploaded file into memory as bytes
-    content = await upload.read()
+def upload_name(upload: UploadFile) -> str:
+    name = Path(upload.filename or "dataset").name
+    return "".join(char for char in name if char.isprintable())[:120] or "dataset"
+
+
+async def parse_dataset(upload: UploadFile, limits) -> tuple[str, bytes, pd.DataFrame]:
+    # Read in bounded chunks; never call UploadFile.read() without a size.
+    content_parts = []
+    total = 0
+    while chunk := await upload.read(64 * 1024):
+        total += len(chunk)
+        if total > limits.upload_file_bytes:
+            raise HTTPException(
+                413,
+                f"{upload_name(upload)} exceeds the {limits.upload_file_bytes // (1024 * 1024)} MiB per-file limit. Choose a smaller file.",
+            )
+        content_parts.append(chunk)
+    content = b"".join(content_parts)
 
     # file empty case
     if not content.strip():
-        raise HTTPException(422,f"{upload.filename}:empty file.")
+        raise HTTPException(422, f"{upload_name(upload)}: empty file.")
 
     # Gets name and make sure all cases are accounted for.
-    ext = Path(upload.filename or "").suffix.lower()
+    ext = Path(upload_name(upload)).suffix.lower()
 
     # rejecting unsupported zip file
     if ext == ".zip":
-        raise HTTPException(415, f"{upload.filename}: ZIP file not supported.")
+        raise HTTPException(415, f"{upload_name(upload)}: ZIP files are not supported.")
 
     try:
         # Each file type case
 
         if ext == ".csv":
+            # Count CSV shape before pandas allocates a DataFrame. The bounded
+            # byte buffer is scanned without materializing rows or columns.
+            with io.TextIOWrapper(io.BytesIO(content), encoding="utf-8-sig", newline="") as source:
+                records = csv.reader(source)
+                header = next(records, None)
+                if header is not None and len(header) > limits.dataset_columns:
+                    raise HTTPException(422, f"{upload_name(upload)} has more than {limits.dataset_columns} columns. Remove columns and try again.")
+                row_count = 0
+                for record in records:
+                    if record and any(value for value in record):
+                        row_count += 1
+                        if row_count > limits.dataset_rows:
+                            row_word = "row" if limits.dataset_rows == 1 else "rows"
+                            raise HTTPException(422, f"{upload_name(upload)} exceeds the {limits.dataset_rows:,} {row_word} limit. Split or reduce the dataset.")
             dframe = pd.read_csv(io.BytesIO(content))
             file_type = "CSV"
 
@@ -92,29 +123,32 @@ async def parse_dataset(upload: UploadFile) -> tuple[str, bytes, pd.DataFrame]:
             ):
                 raise ValueError("JSON needs to be a list of records.")
 
-            # Turns Json back into a string , wraps it in memory as a txt file
-            # and gets panadas to read it into a Dataframe 
-            dframe = pd.read_json(io.StringIO(json.dumps(records)))
+            dframe = pd.DataFrame.from_records(records)
             file_type = "JSON"
 
         else:
             # any other extension, case is accounted for 
             raise HTTPException(
                 415,
-                f"{upload.filename}: upload a CSV, JSON, or ZIP file.",
+                f"{upload_name(upload)}: upload a CSV or JSON file.",
             )
 
     #If any of the fail exception cases have been raised.
     except HTTPException:
         raise 
-    except (UnicodeDecodeError, ValueError, pd.errors.EmptyDataError, pd.errors.ParserError) as error:
-        raise HTTPException(422, f"{upload.filename}: malformed file.") from error
+    except (UnicodeDecodeError, ValueError, csv.Error, pd.errors.EmptyDataError, pd.errors.ParserError) as error:
+        raise HTTPException(422, f"{upload_name(upload)}: malformed file.") from error
 
     # The no rows error case
     if dframe.empty:
-        raise HTTPException(422,f"{upload.filename}:No rows found in file.")
+        raise HTTPException(422, f"{upload_name(upload)}: no rows found in file.")
 
-    return file_type,content,dframe
+    if len(dframe) > limits.dataset_rows:
+        raise HTTPException(422, f"{upload_name(upload)} has {len(dframe):,} rows; the limit is {limits.dataset_rows:,}. Split or reduce the dataset.")
+    if len(dframe.columns) > limits.dataset_columns:
+        raise HTTPException(422, f"{upload_name(upload)} has {len(dframe.columns):,} columns; the limit is {limits.dataset_columns:,}. Remove columns and try again.")
+
+    return file_type, content, dframe
 
 
 # Converts the Dataset into a Dict that will summarize it  
@@ -160,15 +194,17 @@ def serialize_dataset(row: sqlite3.Row) -> dict[str, Any]:
     }
 
 
-async def prepare_dataset_batch(uploads: list[UploadFile]) -> list[dict[str, Any]]:
+async def prepare_dataset_batch(uploads: list[UploadFile], limits) -> list[dict[str, Any]]:
     """Parse and validate every upload before any database rows are written."""
     if not uploads:
         raise HTTPException(422, "Upload at least one dataset file.")
+    if len(uploads) > limits.upload_files:
+        raise HTTPException(422, f"Select no more than {limits.upload_files} files per upload request.")
 
     prepared = []
     for upload in uploads:
-        filename = upload.filename or "dataset"
-        file_format, contents, dataframe = await parse_dataset(upload)
+        filename = upload_name(upload)
+        file_format, contents, dataframe = await parse_dataset(upload, limits)
         try:
             metadata = dataset_metadata(dataframe)
         except HTTPException as error:
@@ -185,6 +221,16 @@ async def prepare_dataset_batch(uploads: list[UploadFile]) -> list[dict[str, Any
             }
         )
     return prepared
+
+
+async def prepare_upload_batch(request: Request, uploads: list[UploadFile]) -> list[dict[str, Any]]:
+    semaphore = request.app.state.upload_semaphore
+    if not semaphore.acquire(blocking=False):
+        raise HTTPException(429, "Another dataset upload is being processed. Wait and try again.", headers={"Retry-After": "30"})
+    try:
+        return await prepare_dataset_batch(uploads, request.app.state.resource_limits)
+    finally:
+        semaphore.release()
 
 
 def insert_dataset_batch(
@@ -248,7 +294,7 @@ def serialize_run(row: sqlite3.Row) -> dict[str, Any]:
 
 # Registering the function below as a handler for POST/projects.
 # if it succeds , user status will be 201, which means created
-@router.post("", status_code=status.HTTP_201_CREATED)
+@router.post("", status_code=status.HTTP_201_CREATED, dependencies=[Depends(rate_limited("upload"))])
 
 # Handler function that creates a project with its uploaded datasets.
 async def create_project_with_datasets(
@@ -262,13 +308,16 @@ async def create_project_with_datasets(
     files: Annotated[list[UploadFile] | None, File()] = None,
     user: dict = Depends(require_authenticated),
 ):
+    limits = request.app.state.resource_limits
+    if len(name.strip()) > limits.name_chars:
+        raise HTTPException(422, f"Project name must be {limits.name_chars} characters or fewer.")
     if not name.strip():
         raise HTTPException(422, "Project name is required.")
 
     if not files:
         raise HTTPException(422, "Upload at least one dataset file.")
 
-    parsed_files = await prepare_dataset_batch(files)
+    parsed_files = await prepare_upload_batch(request, files)
 
     # Logs the timestamp, used to create everything for this request 
     created_at = time_now()
@@ -384,6 +433,8 @@ def patch_project(
     description = body.description.strip()
     if not name:
         raise HTTPException(422, "Project name is required.")
+    if len(name) > request.app.state.resource_limits.name_chars:
+        raise HTTPException(422, {"name": f"Project name must be {request.app.state.resource_limits.name_chars} characters or fewer."})
 
     # Serialize metadata edits with deletion. Ownership is checked after acquiring
     # the write lock, so a concurrent delete cannot turn this into an orphaned write.
@@ -430,7 +481,7 @@ def remove_project(
     return None
 
 
-@router.post("/{project_id}/datasets", status_code=status.HTTP_201_CREATED)
+@router.post("/{project_id}/datasets", status_code=status.HTTP_201_CREATED, dependencies=[Depends(rate_limited("upload"))])
 async def add_project_datasets(
     project_id: str,
     request: Request,
@@ -443,7 +494,7 @@ async def add_project_datasets(
         if get_owned_project(connection, project_id, user["id"]) is None:
             raise HTTPException(404, "Project not found.")
 
-    prepared = await prepare_dataset_batch(files or [])
+    prepared = await prepare_upload_batch(request, files or [])
     created_at = time_now()
     with transaction(request.app.state.db_path, immediate=True) as connection:
         if get_owned_project(connection, project_id, user["id"]) is None:

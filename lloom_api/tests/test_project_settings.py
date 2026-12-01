@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
+import json
 
 import pytest
 
@@ -91,6 +92,21 @@ def seed_project(path, project_id="p1", *, user_id="test-user", with_data=True):
             )
 
 
+def prepare_startable_run(path):
+    config = {
+        "datasetId": "p1-dataset",
+        "textColumn": "text",
+        "documentIdColumn": "doc_id",
+        "targetConcepts": "2",
+        "seedPhrase": "",
+        "synthesisRounds": 1,
+        "automaticReview": True,
+    }
+    with transaction(path) as db:
+        db.execute(
+            "UPDATE runs SET status='Draft', config_json=? WHERE id='p1-run'",
+            (json.dumps(config),),
+        )
 def test_update_project_metadata_normalizes_without_changing_analysis_data(client):
     api, path = client
     seed_project(path)
@@ -209,6 +225,7 @@ def test_delete_project_rolls_back_all_rows_when_final_delete_fails(client):
 def test_delete_wins_lock_then_concurrent_run_start_returns_404(client, monkeypatch):
     api, path = client
     seed_project(path)
+    prepare_startable_run(path)
     api.app.state.owns_models = False
     project_routes = __import__("app.projects", fromlist=["delete_project_records"])
     original_delete = project_routes.delete_project_records
@@ -245,8 +262,7 @@ def test_run_start_wins_lock_and_project_delete_returns_conflict(client, monkeyp
     api, path = client
     seed_project(path)
     api.app.state.owns_models = False
-    with transaction(path) as db:
-        db.execute("UPDATE runs SET status='Draft' WHERE id='p1-run'")
+    prepare_startable_run(path)
     # Keep the actual submit path and its Pending row, while capturing rather than
     # starting a worker that would require an LLooM serialized session.
     api.app.state.job_manager.executor.submit = lambda *args, **kwargs: None

@@ -38,6 +38,11 @@ export async function executionMutation(
         });
     } catch (error) {
         const failure = executionFailure(error);
-        return NextResponse.json(failure.body, { status: failure.status, headers });
+        return NextResponse.json(failure.body, {
+            status: failure.status,
+            headers: failure.retryAfter
+                ? { ...headers, "Retry-After": failure.retryAfter }
+                : headers,
+        });
     }
 }

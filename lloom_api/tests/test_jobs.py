@@ -1,6 +1,7 @@
 import asyncio
 import pickle
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
 import pytest
@@ -18,7 +19,7 @@ from app.db import (
     transaction,
     update_run_state,
 )
-from app.jobs import JobManager, cancel_job
+from app.jobs import JobAdmissionRejected, JobManager, cancel_job
 from app.jobs import JobCancelled
 from app.settings import close_models
 
@@ -51,6 +52,9 @@ def make_database(tmp_path):
         connection.execute("""INSERT INTO users
             (id,identity_provider,provider_sub,created_at,updated_at)
             VALUES ('test-user','development','test-user',?,?)""", (TIMESTAMP, TIMESTAMP))
+        connection.execute("""INSERT INTO users
+            (id,identity_provider,provider_sub,created_at,updated_at)
+            VALUES ('other-user','development','other-user',?,?)""", (TIMESTAMP, TIMESTAMP))
         create_project(
             connection,
             project_id="project-1",
@@ -74,17 +78,22 @@ def make_database(tmp_path):
             id_column=None,
             created_at=TIMESTAMP,
         )
+        create_project(connection, project_id="project-2", name="Other", description="",
+                       created_at=TIMESTAMP, last_opened_at=TIMESTAMP, owner_user_id="other-user")
+        create_dataset(connection, dataset_id="dataset-2", project_id="project-2", name="other.csv",
+                       format="CSV", file_blob=b"", columns=[], text_columns=[], row_count=0,
+                       sample_rows=[], id_column=None, created_at=TIMESTAMP)
     return path
 
 
 # A run whose saved session is labelled "before"
-def add_run(path, run_id, status="Draft"):
+def add_run(path, run_id, status="Draft", project_id="project-1"):
     with transaction(path) as connection:
         create_run(
             connection,
             run_id=run_id,
-            project_id="project-1",
-            dataset_id="dataset-1",
+            project_id=project_id,
+            dataset_id="dataset-2" if project_id == "project-2" else "dataset-1",
             name=run_id,
             config={},
             status=status,
@@ -282,13 +291,13 @@ def test_startup_fails_jobs_that_never_finished_and_their_runs(tmp_path):
 
 def test_cancelling_a_queued_job_cancels_it_at_once_and_leaves_a_restarted_run_alone(tmp_path):
     path = make_database(tmp_path)
-    for run_id in ["run-1", "run-2", "run-3"]:
-        add_run(path, run_id)
+    add_run(path, "run-1")
+    add_run(path, "run-2", project_id="project-2")
+    add_run(path, "run-3", project_id="project-2")
     manager = JobManager(path, lambda: MODELS)
     started = threading.Event()
     gate = threading.Event()
     ran = []
-    run_2_status = []
 
     # Keeps the only worker busy, so the next jobs have to wait in the queue
     async def hold(session, progress):
@@ -299,15 +308,10 @@ def test_cancelling_a_queued_job_cancels_it_at_once_and_leaves_a_restarted_run_a
     async def work(session, progress):
         ran.append("ran")
 
-    # Queued between the cancelled job and the restarted one, so it runs after the
-    # worker has dealt with the cancelled job and before the restarted job starts
-    async def probe(session, progress):
-        with transaction(path) as connection:
-            run_2_status.append(get_run(connection, "run-2")["status"])
-
     try:
         manager.submit("run-1", hold)
         assert started.wait(timeout=5)
+        # Another account can occupy the one pending slot while the worker runs.
         queued_id = manager.submit("run-2", work)
 
         with transaction(path) as connection:
@@ -318,8 +322,16 @@ def test_cancelling_a_queued_job_cancels_it_at_once_and_leaves_a_restarted_run_a
         assert job["status"] == "Cancelled"
         assert run["status"] == "Cancelled"
 
-        # The user starts run-2 again before the worker reaches the old job
-        manager.submit("run-3", probe)
+        # One user cannot queue another run while their first is Pending.
+        pending_id = manager.submit("run-3", work)
+        with pytest.raises(JobAdmissionRejected):
+            manager.submit("run-2", work)
+        with transaction(path) as connection:
+            assert connection.execute("SELECT count(*) FROM jobs WHERE run_id='run-2'").fetchone()[0] == 1
+            assert get_run(connection, "run-2")["status"] == "Cancelled"
+        assert read_state(path, pending_id, "run-3")[1]["status"] == "Pending"
+        with transaction(path) as connection:
+            assert cancel_job(connection, pending_id)
         restarted_id = manager.submit("run-2", work)
     finally:
         gate.set()
@@ -331,9 +343,43 @@ def test_cancelling_a_queued_job_cancels_it_at_once_and_leaves_a_restarted_run_a
     assert old_job["status"] == "Cancelled"
     assert new_job["status"] == "Completed"
     assert ran == ["ran"]  # only the restarted job did any work
-    # While the restarted job waited, its run still said Pending. The old cancelled
-    # job must not have set it back to Cancelled.
-    assert run_2_status == ["Pending"]
+
+
+def test_concurrent_job_admission_is_atomic_per_user(tmp_path):
+    path = make_database(tmp_path)
+    add_run(path, "run-1")
+    add_run(path, "run-2")
+    manager = JobManager(path, lambda: MODELS)
+    gate = threading.Event()
+    started = threading.Event()
+
+    async def hold(session, progress):
+        started.set()
+        while not gate.is_set():
+            await asyncio.sleep(0.01)
+
+    barrier = threading.Barrier(2)
+
+    def submit(run_id):
+        barrier.wait(timeout=5)
+        try:
+            return manager.submit(run_id, hold)
+        except JobAdmissionRejected:
+            return None
+
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(submit, ["run-1", "run-2"]))
+        assert sum(job_id is not None for job_id in results) == 1
+        assert started.wait(timeout=5)
+        with transaction(path) as connection:
+            assert connection.execute("SELECT count(*) FROM jobs WHERE status IN ('Pending','Running')").fetchone()[0] == 1
+            statuses = {connection.execute("SELECT status FROM runs WHERE id=?", (run_id,)).fetchone()[0]
+                        for run_id in ("run-1", "run-2")}
+            assert statuses == {"Draft", "Running"}
+    finally:
+        gate.set()
+        manager.shutdown()
 
 
 @pytest.mark.parametrize("outcome", ["success", "failure", "cancel", "load_failure"])

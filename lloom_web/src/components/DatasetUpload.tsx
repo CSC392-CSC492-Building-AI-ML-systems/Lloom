@@ -1,7 +1,7 @@
 "use client";
 
 import { FileText, Upload, X } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { DragEvent, RefObject } from "react";
 import type { SelectedDataset } from "@/lib/datasets/selection";
 
@@ -18,6 +18,8 @@ type DatasetUploadProps = {
     submissionError?: { detail: string } | null;
     uploading?: boolean;
 };
+
+type UploadLimits = { uploadFileBytes: number; requestBodyBytes: number; uploadFiles: number };
 
 function fileType(file: File) {
     return file.name.split(".").pop()?.toUpperCase() ?? "";
@@ -44,6 +46,36 @@ export default function DatasetUpload({
     creation = false,
 }: DatasetUploadProps) {
     const [dragging, setDragging] = useState(false);
+    const [limits, setLimits] = useState<UploadLimits | null>(null);
+    const [limitError, setLimitError] = useState("");
+    useEffect(() => {
+        let active = true;
+        void fetch("/api/limits", { cache: "no-store" })
+            .then((response) => (response.ok ? response.json() : null))
+            .then((value: unknown) => {
+                if (
+                    active &&
+                    typeof value === "object" &&
+                    value !== null &&
+                    "uploadFileBytes" in value &&
+                    "requestBodyBytes" in value &&
+                    "uploadFiles" in value &&
+                    Number.isSafeInteger(value.uploadFileBytes) &&
+                    Number.isSafeInteger(value.requestBodyBytes) &&
+                    Number.isSafeInteger(value.uploadFiles)
+                ) {
+                    setLimits({
+                        uploadFileBytes: Number(value.uploadFileBytes),
+                        requestBodyBytes: Number(value.requestBodyBytes),
+                        uploadFiles: Number(value.uploadFiles),
+                    });
+                }
+            })
+            .catch(() => undefined);
+        return () => {
+            active = false;
+        };
+    }, []);
     const hasErrors = files.some((file) => file.status === "Error");
     const validating = files.some((file) => file.status === "Validating");
     const Heading = embedded ? "h3" : "h2";
@@ -51,6 +83,29 @@ export default function DatasetUpload({
 
     function addFiles(incoming: File[]) {
         if (disabled) return;
+        setLimitError("");
+        if (limits) {
+            const combined = [...files.map((entry) => entry.file), ...incoming];
+            if (combined.length > limits.uploadFiles) {
+                setLimitError(
+                    `Select no more than ${limits.uploadFiles} files per upload request.`,
+                );
+                return;
+            }
+            const oversized = incoming.find((file) => file.size > limits.uploadFileBytes);
+            if (oversized) {
+                setLimitError(
+                    `${oversized.name} exceeds the ${formatSize(limits.uploadFileBytes)} per-file limit. Choose a smaller file.`,
+                );
+                return;
+            }
+            if (combined.reduce((total, file) => total + file.size, 0) > limits.requestBodyBytes) {
+                setLimitError(
+                    `The selected files exceed the ${formatSize(limits.requestBodyBytes)} total request limit. Remove files or choose smaller files.`,
+                );
+                return;
+            }
+        }
         onFilesAdded(incoming);
     }
 
@@ -81,6 +136,14 @@ export default function DatasetUpload({
                     : uploading
                       ? "The backend validates each file again before adding it to this project."
                       : "This demonstration does not upload files."}
+                {limits && (creation || uploading) && (
+                    <>
+                        {" "}
+                        Upload up to {limits.uploadFiles} files,{" "}
+                        {formatSize(limits.uploadFileBytes)} each; the total request limit is{" "}
+                        {formatSize(limits.requestBodyBytes)}.
+                    </>
+                )}
             </p>
             <div className="mt-4 border-t border-outline pt-4">
                 <div
@@ -134,13 +197,14 @@ export default function DatasetUpload({
                         id={`${idPrefix}-error`}
                         className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]"
                     >
-                        {hasErrors
-                            ? "Remove or replace files with errors to continue."
-                            : validating
-                              ? "Checking selected files?"
-                              : requiredError
-                                ? "Select at least one dataset file."
-                                : ""}
+                        {limitError ||
+                            (hasErrors
+                                ? "Remove or replace files with errors to continue."
+                                : validating
+                                  ? "Checking selected files?"
+                                  : requiredError
+                                    ? "Select at least one dataset file."
+                                    : "")}
                     </p>
                 </div>
                 {submissionError && (

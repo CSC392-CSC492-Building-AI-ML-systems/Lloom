@@ -13,6 +13,7 @@ from text_lloom.llm import DEFAULT_MODEL_NAMES, build_models, default_models, re
 from text_lloom.llm_openai import MODEL_INFO
 from text_lloom.errors import provider_diagnostics, quiet_provider_logs
 from app.auth import require_authenticated
+from app.limits import rate_limited
 
 OPENAI_URL = "https://api.openai.com/v1/"
 CHAT_MODELS = {name for name, info in MODEL_INFO.items() if "context_window" in info}
@@ -212,7 +213,7 @@ def remove_model_credentials(request: Request, user: dict = Depends(require_auth
     return None
 
 
-@router.post("/test", response_model=TestResponse)
+@router.post("/test", response_model=TestResponse, dependencies=[Depends(rate_limited("model_test"))])
 @provider_diagnostics
 async def test_model_settings(request: Request, body: ModelSettings | None = Body(default=None), user: dict = Depends(require_authenticated)):
     owned = request.app.state.owns_models

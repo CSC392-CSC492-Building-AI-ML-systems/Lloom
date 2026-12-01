@@ -55,6 +55,12 @@ class RunNotStartable(Exception):
     pass
 
 
+class JobAdmissionRejected(Exception):
+    """The app-wide or per-user active-job allowance is already consumed."""
+
+
+
+
 def now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -203,7 +209,32 @@ class JobManager:
         job_id = uuid.uuid4().hex
         time = now()
 
-        with transaction(self.db_path) as connection:
+        with transaction(self.db_path, immediate=True) as connection:
+            run = get_run(connection, run_id)
+            if run is None:
+                raise ValueError(f"Run {run_id} does not exist")
+            owner_id = get_project_owner_for_run(connection, run_id)
+            if not owner_id:
+                raise ValueError("Run has no project owner")
+            if run["status"] not in {"Draft", "Failed", "Cancelled"}:
+                raise RunNotStartable(f"Run {run_id} is {run['status']} and can't be started")
+
+            user_active = connection.execute(
+                """SELECT 1 FROM jobs j JOIN runs r ON r.id=j.run_id
+                   JOIN projects p ON p.id=r.project_id
+                   WHERE p.owner_user_id=? AND j.status IN ('Pending','Running') LIMIT 1""",
+                (owner_id,),
+            ).fetchone()
+            if user_active is not None:
+                raise JobAdmissionRejected("You already have an analysis pending or running. Wait for it to finish or cancel it before starting another.")
+
+            counts = connection.execute(
+                "SELECT status, COUNT(*) AS n FROM jobs WHERE status IN ('Pending','Running') GROUP BY status"
+            ).fetchall()
+            global_counts = {row["status"]: row["n"] for row in counts}
+            if global_counts.get("Running", 0) > 1 or global_counts.get("Pending", 0) >= 1:
+                raise JobAdmissionRejected("The analysis queue is full. Wait for an active run to finish or cancel it, then retry.")
+
             # Claim the run first: this is what stops a double Start
             if not claim_run(connection, run_id=run_id, updated_at=time):
                 run = get_run(connection, run_id)
