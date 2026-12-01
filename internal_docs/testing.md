@@ -71,6 +71,14 @@ ownership, nullable/zero costs, safe errors, mutation guards, polling races, res
 export forwarding and fixture costs are controlled tests, not actual backend execution.
 Next build checks the real server/client boundaries and may fetch Google Fonts during setup.
 
+W8 adds `tests/ui-completion.test.mjs` for dashboard name/description matching, whitespace,
+ordering, no-match behavior, desktop/mobile shared search wiring, fixture separation, unsupported
+control removal, Outlier score completeness/query context, and Help dialog guidance. The isolated
+Docker/browser smoke additionally exercised authenticated dashboard search/clear and mobile
+search, Help Escape/focus restoration, and fixture Outlier Details/document navigation. Re-run
+that stack manually after changing those UI boundaries; it uses the isolated `lloom-w8-smoke`
+Compose project and must be removed with its own project name and volume only.
+
 ## Production browser tests
 
 Use **8001** for the isolated backend and **3001** for Next, separate from demo ports 8000/3000.

@@ -60,6 +60,13 @@ Temporary `sim-*` runs require the same in-memory project session; refresh/leavi
 can discard them. Completed fixture results above support direct access and refresh.
 No synthetic fixture exports are implemented. Model Settings and Create Project are real
 backend screens, not fixture simulations. Fixture Add Dataset only demonstrates local validation.
+On the authenticated dashboard, search filters the already-loaded project list by name or
+description without changing its last-opened order. Fixture projects remain on their explicit
+demo routes and are not added to the authenticated dashboard list. The header Help dialog links
+to the verified [LLooM getting-started guide](https://stanfordhci.github.io/lloom/about/get-started.html)
+and [CHI 2024 research paper](https://doi.org/10.1145/3613904.3642830). Outlier Details is
+available from the results chart and matrix; it lists only fully scored documents that match
+no active concept and supports the existing Document Details dialog.
 
 ## Development and verification
 
@@ -78,8 +85,9 @@ Google Fonts for Roboto. Node tests do not make provider calls. See
 [offline testing](../internal_docs/testing.md) for isolated production browser tests,
 upload/settings/draft/execution/results regressions and performance measurement.
 
-Real projects support persistent drafts, progress, cancellation/retry and results/exports.
-Add Dataset, project/run settings, advanced model settings and authentication remain unavailable.
+Real projects support persistent drafts, progress, cancellation/retry, dataset management,
+project/run/account settings, model configuration and results/exports. Advanced model settings
+and a separate manual concept-selection stage are not exposed.
 Real failures never select fixtures. See [architecture](../internal_docs/web-architecture.md),
 [limitations](../internal_docs/known-limitations.md), [AGENTS.md](AGENTS.md), and
 [Figma](https://www.figma.com/design/ZD63PswmLrGbgtIn4OulsL/LLooM-Web-UI-Design).

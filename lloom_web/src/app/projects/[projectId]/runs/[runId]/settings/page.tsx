@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import Header from "@/components/Header";
+import SettingsPageContent from "@/components/SettingsPageContent";
 import RunSettingsForm from "./RunSettingsForm";
 import { loadOwnedRun, loadRunProject } from "../../RunPage";
 
@@ -19,7 +20,7 @@ export default async function RunSettingsPage({
     return (
         <div className="flex min-h-dvh flex-col">
             <Header showSearch={false} />
-            <main className="min-w-0 flex-1 px-4 py-6 md:px-10">
+            <SettingsPageContent>
                 <nav aria-label="Breadcrumb" className="text-[15px]">
                     <Link
                         href={`/projects/${encodeURIComponent(projectId)}`}
@@ -39,7 +40,7 @@ export default async function RunSettingsPage({
                     </p>
                 </header>
                 <RunSettingsForm project={resolved.project} run={run} />
-            </main>
+            </SettingsPageContent>
         </div>
     );
 }

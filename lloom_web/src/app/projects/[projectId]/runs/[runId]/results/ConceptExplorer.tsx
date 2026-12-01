@@ -10,12 +10,14 @@ import { useResults } from "./ResultsProvider";
 import ResultExports from "./ResultExports";
 import {
     conceptHref,
+    outlierHref,
     readResultQuery,
     resetResultQuery,
     updateResultQuery,
 } from "./results-navigation";
 import ConceptOverviewChart from "./ConceptOverviewChart";
 import ConceptMatrix from "./ConceptMatrix";
+import OutlierDetails from "./OutlierDetails";
 import { formatUsdCost } from "@/fixtures/run-costs";
 import type { RunCosts } from "@/fixtures/run-costs";
 import type { RunDetail } from "@/lib/api/run-contract";
@@ -140,6 +142,7 @@ function ExplorerContent({
 } & RunCosts) {
     const search = useSearchParams();
     const { projectId } = useParams<{ projectId: string }>();
+    const { project } = useResults();
     const filters = readResultQuery(search, results);
     const groupingId = filters.groupingId;
     const getHref = (row: ConceptCounts, slice?: DatasetSlice) =>
@@ -147,16 +150,42 @@ function ExplorerContent({
     const [notice, setNotice] = useState("");
     const rows = useMemo(() => getConceptCounts(results), [results]);
     const missing = useMemo(() => unavailableScores(results), [results]);
-    function onConcept(row: ConceptCounts) {
-        setNotice(
-            `Outlier: ${row.documentIds.length} documents. Outlier Details is not implemented. Outlier is a derived category, not a generated concept.`,
-        );
+    function getOutlierHref(sliceId = "all") {
+        return outlierHref(projectId, results.runId, groupingId, sliceId);
     }
     const summary = [
         ["Documents analyzed", results.documents.length.toLocaleString("en-US")],
         ["Concepts generated", String(results.concepts.length)],
         ["Dataset", datasetName],
     ];
+    if (search.get("outliers") === "1") {
+        return (
+            <div className="space-y-6">
+                <nav aria-label="Breadcrumb" className="text-[15px]">
+                    <ol className="flex flex-wrap gap-x-2 gap-y-1">
+                        <li>
+                            <Link href="/" className="text-primary hover:underline">
+                                Projects
+                            </Link>
+                        </li>
+                        <li>
+                            <Link
+                                prefetch={false}
+                                href={`/projects/${encodeURIComponent(project.id)}`}
+                                className="text-primary hover:underline"
+                            >
+                                {project.name}
+                            </Link>
+                        </li>
+                        <li aria-current="page" className="text-content-secondary">
+                            {`${name} / Outlier Details`}
+                        </li>
+                    </ol>
+                </nav>
+                <OutlierDetails results={results} />
+            </div>
+        );
+    }
     return (
         <>
             <div className="flex flex-wrap items-center justify-between gap-5">
@@ -332,8 +361,8 @@ function ExplorerContent({
                         <ConceptOverviewChart
                             totalDocuments={results.documents.length}
                             rows={rows}
-                            onSelect={onConcept}
                             getConceptHref={(row) => getHref(row)}
+                            getOutlierHref={() => getOutlierHref()}
                         />
                         <p className="mt-3 text-xs text-content-secondary">
                             Confirmed prevalence divides matches by all analyzed documents. Coverage
@@ -371,12 +400,7 @@ function ExplorerContent({
                             );
                         }}
                         getConceptHref={getHref}
-                        onConcept={onConcept}
-                        onCell={(row, slice, count) =>
-                            setNotice(
-                                `Outlier, ${slice.label}: ${count} documents. Outlier Details is not implemented yet; no detail page was opened.`,
-                            )
-                        }
+                        getOutlierHref={(slice) => getOutlierHref(slice.id)}
                     />
                 </>
             )}

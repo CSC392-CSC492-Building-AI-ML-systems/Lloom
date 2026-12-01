@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { UserRound } from "lucide-react";
 import Header from "@/components/Header";
+import SettingsPageContent from "@/components/SettingsPageContent";
 import { requireUser } from "@/lib/auth-guard";
 import { getModelSettings } from "@/lib/api/settings";
 import type { ModelMetadata } from "@/lib/api/settings-contract";
@@ -19,7 +20,7 @@ export default async function AccountSettingsPage() {
     return (
         <div className="flex min-h-dvh flex-col">
             <Header showSearch={false} />
-            <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-6 md:px-10">
+            <SettingsPageContent>
                 <h1 className="flex items-center gap-2.5 border-b border-content pb-1 text-2xl font-medium">
                     <UserRound size={28} aria-hidden="true" />
                     Account Settings
@@ -31,7 +32,7 @@ export default async function AccountSettingsPage() {
                         modelSettings ? "" : "Unable to load account settings. Please try again."
                     }
                 />
-            </main>
+            </SettingsPageContent>
         </div>
     );
 }

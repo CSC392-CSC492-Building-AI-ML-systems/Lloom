@@ -15,7 +15,7 @@ export default function DocumentDetails({
     source,
 }: {
     results: RunResults;
-    concept: ResultConcept;
+    concept?: ResultConcept;
     documentValues: string[];
     runName: string;
     datasetName: string;
@@ -28,7 +28,7 @@ export default function DocumentDetails({
     const valid = documentValues.length === 1;
     const index = getResultsIndex(results);
     const document = valid ? index.documents.get(id) : undefined;
-    const record = document ? index.scores.get(concept.id)?.get(document.id) : undefined;
+    const record = document && concept ? index.scores.get(concept.id)?.get(document.id) : undefined;
     useEffect(() => {
         const dialog = dialogRef.current;
         if (!dialog) return;
@@ -117,11 +117,17 @@ export default function DocumentDetails({
                                 )?.label ?? key,
                                 formatMetadata(value),
                             ]),
-                            ["Concept", concept.name],
-                            [
-                                "Concept score",
-                                record?.score == null ? "Unavailable" : record.score.toFixed(2),
-                            ],
+                            ...(concept
+                                ? [
+                                      ["Concept", concept.name],
+                                      [
+                                          "Concept score",
+                                          record?.score == null
+                                              ? "Unavailable"
+                                              : record.score.toFixed(2),
+                                      ],
+                                  ]
+                                : []),
                         ].map(([label, value]) => (
                             <div key={label} className="min-w-0">
                                 <dt className="text-[13px] text-content-secondary">{label}</dt>
@@ -131,10 +137,12 @@ export default function DocumentDetails({
                             </div>
                         ))}
                     </dl>
-                    <p className="mt-4 text-[13px] text-content-secondary">
-                        Scores describe ordered agreement with inclusion criteria; they are not
-                        probabilities.
-                    </p>
+                    {concept && (
+                        <p className="mt-4 text-[13px] text-content-secondary">
+                            Scores describe ordered agreement with inclusion criteria; they are not
+                            probabilities.
+                        </p>
+                    )}
                     <div className="my-4 border-t border-outline" />
                     <section aria-labelledby="document-text-heading">
                         <h3 id="document-text-heading" className="text-base font-medium">
@@ -144,37 +152,44 @@ export default function DocumentDetails({
                             {document.text || "No document text is available."}
                         </p>
                     </section>
-                    <section aria-labelledby="document-evidence-heading" className="mt-5">
-                        <h3 id="document-evidence-heading" className="text-base font-medium">
-                            Highlighted evidence
-                        </h3>
-                        {evidence.length ? (
-                            evidence.map((excerpt, index) => (
-                                <blockquote
-                                    key={index}
-                                    className="mt-2 rounded-lg bg-info-surface p-3 text-base leading-6 whitespace-pre-wrap break-words [overflow-wrap:anywhere]"
-                                >
-                                    {excerpt}
-                                </blockquote>
-                            ))
-                        ) : (
-                            <p className="mt-2 text-content-secondary">
-                                No evidence excerpts are available for this document and concept.
+                    {concept && (
+                        <section aria-labelledby="document-evidence-heading" className="mt-5">
+                            <h3 id="document-evidence-heading" className="text-base font-medium">
+                                Highlighted evidence
+                            </h3>
+                            {evidence.length ? (
+                                evidence.map((excerpt, index) => (
+                                    <blockquote
+                                        key={index}
+                                        className="mt-2 rounded-lg bg-info-surface p-3 text-base leading-6 whitespace-pre-wrap break-words [overflow-wrap:anywhere]"
+                                    >
+                                        {excerpt}
+                                    </blockquote>
+                                ))
+                            ) : (
+                                <p className="mt-2 text-content-secondary">
+                                    No evidence excerpts are available for this document and
+                                    concept.
+                                </p>
+                            )}
+                        </section>
+                    )}
+                    {concept && (
+                        <section aria-labelledby="document-rationale-heading" className="mt-5">
+                            <h3 id="document-rationale-heading" className="text-base font-medium">
+                                LLM rationale
+                            </h3>
+                            <p className="mt-2 text-base leading-6 whitespace-pre-wrap break-words text-content-secondary [overflow-wrap:anywhere]">
+                                {record?.rationale.trim() ||
+                                    "No scoring rationale is available for this document and concept."}
                             </p>
-                        )}
-                    </section>
-                    <section aria-labelledby="document-rationale-heading" className="mt-5">
-                        <h3 id="document-rationale-heading" className="text-base font-medium">
-                            LLM rationale
-                        </h3>
-                        <p className="mt-2 text-base leading-6 whitespace-pre-wrap break-words text-content-secondary [overflow-wrap:anywhere]">
-                            {record?.rationale.trim() ||
-                                "No scoring rationale is available for this document and concept."}
-                        </p>
-                    </section>
+                        </section>
+                    )}
                     <p className="mt-8 text-[13px] text-content-secondary">
                         {source === "demo"
-                            ? "Illustrative document, score, evidence, and rationale. Not actual dataset records or project results."
+                            ? concept
+                                ? "Illustrative document, score, evidence, and rationale. Not actual dataset records or project results."
+                                : "Illustrative document and metadata only. Outliers are derived categories, not concepts."
                             : "Document and available scoring information from the persisted run."}
                     </p>
                 </>

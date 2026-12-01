@@ -4,13 +4,13 @@ import type { ConceptCounts } from "@/lib/results";
 export default function ConceptOverviewChart({
     rows,
     totalDocuments,
-    onSelect,
     getConceptHref,
+    getOutlierHref,
 }: {
     rows: ConceptCounts[];
     totalDocuments: number;
-    onSelect: (row: ConceptCounts) => void;
     getConceptHref: (row: ConceptCounts) => string;
+    getOutlierHref: (row: ConceptCounts) => string;
 }) {
     const ordered = [...rows].sort((a, b) => b.documentIds.length - a.documentIds.length);
     const maximum = Math.max(6, ...rows.map((row) => row.documentIds.length));
@@ -113,15 +113,14 @@ export default function ConceptOverviewChart({
                                 {content}
                             </Link>
                         ) : (
-                            <button
+                            <Link
                                 key={`${row.kind}:${row.id}`}
-                                type="button"
-                                aria-label={`Outlier: ${count} documents. Outlier Details placeholder.`}
-                                onClick={() => onSelect(row)}
+                                href={getOutlierHref(row)}
+                                aria-label={`Outlier: ${count} qualifying documents. View Outlier Details.`}
                                 className={className}
                             >
                                 {content}
-                            </button>
+                            </Link>
                         );
                     })}
                 </div>

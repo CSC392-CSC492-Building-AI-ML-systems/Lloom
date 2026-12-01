@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import Header from "@/components/Header";
+import SettingsPageContent from "@/components/SettingsPageContent";
 import { ApiError } from "@/lib/api/errors";
 import { resolveProject } from "../project-data";
 import ProjectSettingsForm from "./ProjectSettingsForm";
@@ -32,7 +33,7 @@ export default async function ProjectSettingsPage({ params }: Props) {
     return (
         <div className="flex min-h-dvh flex-col">
             <Header showSearch={false} />
-            <main className="min-w-0 flex-1 px-4 py-6 md:px-10">
+            <SettingsPageContent>
                 <nav aria-label="Breadcrumb" className="text-[15px]">
                     <ol className="flex flex-wrap gap-x-3 gap-y-1">
                         <li>
@@ -58,7 +59,7 @@ export default async function ProjectSettingsPage({ params }: Props) {
                     </p>
                 </header>
                 <ProjectSettingsForm project={project} />
-            </main>
+            </SettingsPageContent>
         </div>
     );
 }

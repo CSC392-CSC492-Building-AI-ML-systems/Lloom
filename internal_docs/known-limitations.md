@@ -40,9 +40,10 @@ the documentation change. Current implementation references are linked below.
 
 ## Datasets and results
 
-- Add Dataset for existing real projects is unavailable. ZIP is rejected. There is no
-  concept-selection stage; execution scores all generated concepts. Project/run settings,
-  advanced model settings and Outlier Details remain unavailable.
+- ZIP is rejected. There is no separate concept-selection stage; execution scores all
+  generated concepts. Advanced model settings are not exposed. Outlier Details is derived
+  from complete result scores and is available only when the run has active concepts and
+  analyzed documents.
 - Client CSV/JSON validation approximates pandas; local Valid is not guaranteed server
   acceptance. Unattributed backend errors cannot safely be assigned to a guessed file.
 - Uploads/JSON validation buffer complete content; there is no application upload cap.

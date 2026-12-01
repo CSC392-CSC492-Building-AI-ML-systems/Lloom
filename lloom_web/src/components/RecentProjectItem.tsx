@@ -1,24 +1,19 @@
 import { FileText } from "lucide-react";
 import Link from "next/link";
 
-const dateFormatter = new Intl.DateTimeFormat("en-CA", {
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-    hour12: true,
-});
-
 type RecentProjectItemProps = {
     id: string;
     name: string;
-    lastOpened: Date;
+    description: string;
+    lastOpenedLabel: string;
 };
 
-export default function RecentProjectItem({ id, name, lastOpened }: RecentProjectItemProps) {
-    const formattedDate = dateFormatter.format(lastOpened);
-
+export default function RecentProjectItem({
+    id,
+    name,
+    description,
+    lastOpenedLabel,
+}: RecentProjectItemProps) {
     return (
         <Link
             href={`/projects/${encodeURIComponent(id)}`}
@@ -34,8 +29,14 @@ export default function RecentProjectItem({ id, name, lastOpened }: RecentProjec
 
             <div className="flex min-w-0 flex-1 flex-col gap-1">
                 <span className="truncate text-lg font-medium text-content">{name}</span>
-
-                <span className="text-sm text-content-secondary">Last opened: {formattedDate}</span>
+                {description && (
+                    <span className="line-clamp-2 text-sm text-content-secondary">
+                        {description}
+                    </span>
+                )}
+                <span className="text-sm text-content-secondary">
+                    Last opened: {lastOpenedLabel}
+                </span>
             </div>
         </Link>
     );

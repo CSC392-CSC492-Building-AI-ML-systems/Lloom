@@ -18,9 +18,13 @@ unresolved defects. Original D1.1/D1.2 documents remain planning references, not
 | `text_lloom/src/text_lloom/` | Generation, synchronous embeddings, scoring, session/export and safe diagnostics |
 
 Native fetch reads use no-store. Home/settings/workspace refresh on activation; project
-navigation disables prefetch because project-detail reads update `lastOpened`. Recents are
-ordered by backend last-opened time, and project runs retain backend ordering. Home does not
-poll continuously. Backend 404 means not-found; transport/server errors must not select fixtures.
+navigation disables prefetch because project-detail reads update `lastOpened`. The Projects
+dashboard keeps backend last-opened ordering and filters its already-retrieved summaries in the
+browser by case-insensitive name/description substring. Search state is shared by desktop and
+mobile controls, whitespace is empty, and fixture projects are never mixed with authenticated
+summaries. Last-opened labels are formatted at the server boundary so the searchable client list
+hydrates consistently. Project runs retain backend ordering. Home does not poll continuously.
+Backend 404 means not-found; transport/server errors must not select fixtures.
 
 Explicit project IDs `1`, `2`, `3` and `fixture-project` use fixtures. Real UUID projects bypass
 `ProjectRunProvider` simulation. Fixture execution remains in-memory; historical fixture costs
@@ -173,6 +177,10 @@ not-found; invalid document query selections retain context beneath an unavailab
   Completely unscored concepts are distinct from confirmed zero-match concepts.
 - Concepts overlap. Outliers require known scores for every active concept and no matches;
   incomplete scoring is excluded. No active concepts gives an empty state, not all Outliers.
+- Outlier Details is a derived document list at the results route, filtered by the selected
+  backend/fixture grouping slice. It reuses the existing document-details dialog without
+  inventing a concept, rationale or inclusion criteria. The `outliers=1`, `groupBy`, `slice`
+  and `document` query state preserve direct navigation and browser history.
 - Matrix bubble area encodes confirmed counts. Groupings/slices use backend definitions,
   numeric `(lowerExclusive,upperInclusive]` bounds, exact categories and missing membership.
   All Documents remains. Unsupported boolean bins or misleading slices are flagged, not repaired.
