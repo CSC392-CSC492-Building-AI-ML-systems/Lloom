@@ -1,5 +1,7 @@
 # LLooM Web
 
+[Open the live LLooM Web app](https://web-production-4fc69726.up.railway.app/)
+
 LLooM Web is a browser application for managing text-analysis projects, preparing and running concept-induction analyses, and exploring their results. It brings the LLooM workflow into a persistent, multi-account web interface.
 
 LLooM Web builds on the research and Python implementation of LLooM. It is a separate application from the original Python library and notebook interface; see the [original project README](../README.md) for those tools, examples, and installation instructions.
