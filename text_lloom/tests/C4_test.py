@@ -15,7 +15,9 @@ def test_unresolved_id_prints_warning(capsys):
     df = make_df(["1", "2"], ["first", "second"])
     out = run(make_res(999), df)
     assert len(out) == 0
-    assert "999" in capsys.readouterr().out
+    diagnostic = capsys.readouterr().out
+    assert "invalid" in diagnostic
+    assert "999" not in diagnostic
     
 def make_df(ids, texts):
     return pd.DataFrame({"doc_id": ids, "text": texts})

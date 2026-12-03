@@ -10,7 +10,6 @@ from tqdm.asyncio import tqdm_asyncio
 import numpy as np
 import math
 import json
-import uuid
 import sys
 import textwrap
 from itertools import chain
@@ -71,7 +70,7 @@ def json_load(s, top_level_key=None):
         cur_dict = yaml.safe_load(s_trimmed)
         return get_top_level_key(cur_dict)
     except:
-        print(f"ERROR json_load on: {s}")
+        print("WARNING: provider response could not be parsed; returning no result")
         return None
 
 def pretty_print_dict(d):
@@ -626,6 +625,18 @@ def get_concept_by_name(concepts, concept_name):
             return c_id, c
     return None, None
 
+# The matrix and exports use concept names as column names, so no two concepts can share one.
+# Repeats get a number: "Delivery", "Delivery (2)", ...
+def unique_concept_names(concepts):
+    taken = set()
+    for c in concepts.values():
+        name, n = c.name, 1
+        while name in taken:
+            n += 1
+            name = f"{c.name} ({n})"
+        c.name = name
+        taken.add(name)
+
 # Model merges concepts that are similar or overlapping
 # Input: concept_df (columns: doc_id, text, concept_id, concept_name, concept_prompt)
 # Parameters: n_concepts
@@ -683,8 +694,9 @@ async def review_merge(concepts, concept_df, concept_col_prefix, model, sess):
         # Create new merged concept in dict
         new_concept_name = merge_result["merged_theme_name"]
         new_concept_prompt = merge_result["merged_theme_prompt"]
-        new_concept_id = str(uuid.uuid4())
-        concepts[new_concept_id] = Concept(name=new_concept_name, prompt=new_concept_prompt, example_ids=merged_example_ids, active=False)
+        # Create new merged concept, stored under its own ID like synthesize() does
+        new_concept = Concept(name=new_concept_name, prompt=new_concept_prompt, example_ids=merged_example_ids, active=False)
+        concepts[new_concept.id] = new_concept
 
         # Replace prior df row with new merged concept
         if concept_df is not None:
@@ -812,7 +824,7 @@ def get_score_df(res, in_df, concept, concept_id, text_col, doc_id_col, get_high
                 if doc_id is None:
                     print(
                         "get_score_df: invalid, could not resolve "
-                        f"example_id {ex['example_id']!r} for concept {concept_name!r}; "
+                        "provider example identifier; "
                         f"doc score returns to {NAN_SCORE}"
                     )
                     continue
@@ -1181,6 +1193,8 @@ async def auto_eval(items, concepts, model, debug=False, sess=None):
 
 # Adds color-background styling for score columns to match score value
 def format_scores(x: float):
+    if pd.isna(x):
+        return "<div class='score-col'></div>"  # failed score: blank cell
     color_str = f"rgba(130, 193, 251, {x*0.5})"
     start_tag = f"<div class='score-col' style='background-color: {color_str}'>"
     return f"{start_tag}{x}</div>"
@@ -1228,9 +1242,10 @@ def format_highlight(orig: str, quotes, x: float):
         return orig
 
 # Transforms scores to be between 0 and 1
+# A failed score (FAILED_SCORE, NaN) stays NaN, so it never looks like "no match"
 def clean_score(x, threshold):
     if pd.isna(x):
-        return 0.0
+        return FAILED_SCORE
     elif (x is True) or (x == "True"):
         return 1.0
     elif (x is False) or (x == "False"):
@@ -1243,8 +1258,11 @@ def clean_score(x, threshold):
         return 1.0
 
 # Check if the given example (represented by a row) is an outlier (i.e., doesn't match any of the concepts)
+# A doc with a failed score isn't an outlier: the failed concept might have matched
 def is_outlier(row, concept_names, threshold):
     concept_matches = [clean_score(row[c], threshold) for c in concept_names]
+    if any(pd.isna(x) for x in concept_matches):
+        return False
     return not np.any(concept_matches)
 
 # Helper function for `prep_vis_dfs()` to generate a dataframe with a column containing the scores for each concept

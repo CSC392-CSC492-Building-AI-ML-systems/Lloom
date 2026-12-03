@@ -4,6 +4,7 @@ import Script from "next/script";
 import "./globals.css";
 import ThemeProvider from "@/components/ThemeProvider";
 import { themeBootstrap } from "@/components/theme";
+import SessionExpiryGuard from "@/components/SessionExpiryGuard";
 
 const roboto = Roboto({
     subsets: ["latin"],
@@ -38,7 +39,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
                     strategy="afterInteractive"
                     dangerouslySetInnerHTML={{ __html: themeBootstrap }}
                 />
-                <ThemeProvider>{children}</ThemeProvider>
+                <ThemeProvider>
+                    <SessionExpiryGuard />
+                    {children}
+                </ThemeProvider>
             </body>
         </html>
     );

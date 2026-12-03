@@ -1,0 +1,114 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+      target: production
+    environment:
+      LLOOM_DB_PATH: /data/lloom.db
+      PYTHONUTF8: "1"
+      NLTK_DATA: /usr/local/share/nltk_data
+      APP_ENV: ${APP_ENV:-production}
+      APP_ORIGIN: ${APP_ORIGIN:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-}
+      OAUTH_TRANSACTION_SECRET: ${OAUTH_TRANSACTION_SECRET:-}
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-true}
+      LLM_DEV_AUTH_BYPASS: ${LLM_DEV_AUTH_BYPASS:-false}
+      MODEL_CREDENTIAL_ENCRYPTION_KEY: ${MODEL_CREDENTIAL_ENCRYPTION_KEY:-}
+      LLOOM_MAX_UPLOAD_FILE_BYTES: ${LLOOM_MAX_UPLOAD_FILE_BYTES:-8388608}
+      LLOOM_MAX_REQUEST_BODY_BYTES: ${LLOOM_MAX_REQUEST_BODY_BYTES:-20971520}
+      LLOOM_MAX_UPLOAD_FILES: ${LLOOM_MAX_UPLOAD_FILES:-5}
+      LLOOM_MAX_DATASET_ROWS: ${LLOOM_MAX_DATASET_ROWS:-10000}
+      LLOOM_MAX_DATASET_COLUMNS: ${LLOOM_MAX_DATASET_COLUMNS:-50}
+      LLOOM_MAX_DOCUMENT_CHARS: ${LLOOM_MAX_DOCUMENT_CHARS:-8000}
+      LLOOM_MAX_DATASET_TEXT_BYTES: ${LLOOM_MAX_DATASET_TEXT_BYTES:-33554432}
+      LLOOM_MIN_TARGET_CONCEPTS: ${LLOOM_MIN_TARGET_CONCEPTS:-1}
+      LLOOM_MAX_TARGET_CONCEPTS: ${LLOOM_MAX_TARGET_CONCEPTS:-20}
+      LLOOM_MAX_SEED_PHRASE_CHARS: ${LLOOM_MAX_SEED_PHRASE_CHARS:-500}
+      LLOOM_MAX_NAME_CHARS: ${LLOOM_MAX_NAME_CHARS:-120}
+      LLOOM_MAX_RATE_LIMIT_KEYS: ${LLOOM_MAX_RATE_LIMIT_KEYS:-10000}
+      LLOOM_MAX_CONCURRENT_UPLOADS: ${LLOOM_MAX_CONCURRENT_UPLOADS:-1}
+      LLOOM_MAX_CONCURRENT_DRAFTS: ${LLOOM_MAX_CONCURRENT_DRAFTS:-1}
+      LLOOM_DRAFT_RATE_WINDOW_SECONDS: ${LLOOM_DRAFT_RATE_WINDOW_SECONDS:-60}
+      LLOOM_DRAFT_USER_RATE_LIMIT: ${LLOOM_DRAFT_USER_RATE_LIMIT:-5}
+      LLOOM_DRAFT_GLOBAL_RATE_LIMIT: ${LLOOM_DRAFT_GLOBAL_RATE_LIMIT:-30}
+      LLOOM_START_RATE_WINDOW_SECONDS: ${LLOOM_START_RATE_WINDOW_SECONDS:-600}
+      LLOOM_START_USER_RATE_LIMIT: ${LLOOM_START_USER_RATE_LIMIT:-3}
+      LLOOM_START_GLOBAL_RATE_LIMIT: ${LLOOM_START_GLOBAL_RATE_LIMIT:-12}
+      LLOOM_MODEL_TEST_RATE_WINDOW_SECONDS: ${LLOOM_MODEL_TEST_RATE_WINDOW_SECONDS:-600}
+      LLOOM_MODEL_TEST_USER_RATE_LIMIT: ${LLOOM_MODEL_TEST_USER_RATE_LIMIT:-3}
+      LLOOM_MODEL_TEST_GLOBAL_RATE_LIMIT: ${LLOOM_MODEL_TEST_GLOBAL_RATE_LIMIT:-30}
+      LLOOM_UPLOAD_RATE_WINDOW_SECONDS: ${LLOOM_UPLOAD_RATE_WINDOW_SECONDS:-60}
+      LLOOM_UPLOAD_USER_RATE_LIMIT: ${LLOOM_UPLOAD_USER_RATE_LIMIT:-5}
+      LLOOM_UPLOAD_GLOBAL_RATE_LIMIT: ${LLOOM_UPLOAD_GLOBAL_RATE_LIMIT:-30}
+    volumes:
+      - lloom_data:/data
+    expose:
+      - "8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 90s
+    restart: unless-stopped
+    networks: [private, api_outbound]
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+      target: runner
+    environment:
+      LLOOM_API_BASE_URL: http://api:8000
+      APP_ENV: ${APP_ENV:-production}
+      APP_ORIGIN: ${APP_ORIGIN:-}
+      LLM_DEV_AUTH_BYPASS: ${LLM_DEV_AUTH_BYPASS:-false}
+    depends_on:
+      api:
+        condition: service_healthy
+    expose:
+      - "3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    restart: unless-stopped
+    networks: [private, edge]
+
+  caddy:
+    image: caddy:2.11.8-alpine
+    profiles: [production]
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-localhost}
+      ACME_EMAIL: ${ACME_EMAIL:-admin@example.invalid}
+      LLOOM_MAX_REQUEST_BODY_BYTES: ${LLOOM_MAX_REQUEST_BODY_BYTES:-20971520}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      web:
+        condition: service_healthy
+    restart: unless-stopped
+    networks: [edge]
+
+volumes:
+  lloom_data:
+  caddy_data:
+  caddy_config:
+
+networks:
+  private:
+    internal: true
+  api_outbound:
+    driver: bridge
+  edge:

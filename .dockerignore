@@ -1,0 +1,11 @@
+.git
+.venv
+**/__pycache__
+**/*.py[cod]
+**/*.db
+**/*.sqlite*
+**/.env*
+**/.next
+**/node_modules
+.playwright-mcp
+.pytest_cache

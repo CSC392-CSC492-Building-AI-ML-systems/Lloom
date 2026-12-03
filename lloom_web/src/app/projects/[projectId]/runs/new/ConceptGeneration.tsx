@@ -1,17 +1,19 @@
 import { Info, SlidersHorizontal } from "lucide-react";
 import { synthesisRoundOptions } from "./run-configuration";
-import type { ConfigurationErrors, RunConfiguration } from "./run-configuration";
+import type { AnalysisLimits, ConfigurationErrors, RunConfiguration } from "./run-configuration";
 
 type ConceptGenerationProps = {
     configuration: RunConfiguration;
     errors: ConfigurationErrors;
     onChange: (patch: Partial<RunConfiguration>) => void;
+    limits?: AnalysisLimits;
 };
 
 export default function ConceptGeneration({
     configuration,
     errors,
     onChange,
+    limits,
 }: ConceptGenerationProps) {
     return (
         <section
@@ -36,7 +38,8 @@ export default function ConceptGeneration({
                         <input
                             id="targetConcepts"
                             type="number"
-                            min={1}
+                            min={limits?.targetConceptsMin ?? 1}
+                            max={limits?.targetConceptsMax}
                             step={1}
                             required
                             value={configuration.targetConcepts}
@@ -60,15 +63,20 @@ export default function ConceptGeneration({
                     </label>
                     <input
                         id="seedPhrase"
+                        maxLength={limits?.seedPhraseChars}
                         value={configuration.seedPhrase}
                         onChange={(event) => onChange({ seedPhrase: event.target.value })}
                         placeholder="e.g. customer satisfaction, product usability"
                         aria-describedby="seed-phrase-help"
+                        aria-invalid={!!errors.seedPhrase}
                         className="mt-2 min-h-[46px] w-full rounded-[9px] border border-outline bg-surface px-3.5 text-[15px] placeholder:text-content-placeholder focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                     />
-                    <p id="seed-phrase-help" className="mt-1 text-xs text-content-secondary">
-                        Direct concept discovery toward a specific theme. Leave blank for open-ended
-                        analysis.
+                    <p
+                        id="seed-phrase-help"
+                        className={`mt-1 text-xs ${errors.seedPhrase ? "text-danger" : "text-content-secondary"}`}
+                    >
+                        {errors.seedPhrase ||
+                            "Direct concept discovery toward a specific theme. Leave blank for open-ended analysis."}
                     </p>
                 </div>
                 <fieldset className="min-w-0 rounded-[10px] bg-surface-subtle p-4">
@@ -116,6 +124,7 @@ export default function ConceptGeneration({
                                 onChange({ automaticReview: event.target.checked })
                             }
                             aria-describedby="auto-review-help"
+                            aria-invalid={!!errors.automaticReview}
                             className="mt-0.5 h-5 w-5 shrink-0 accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                         />
                         <span>
@@ -126,7 +135,7 @@ export default function ConceptGeneration({
                                 id="auto-review-help"
                                 className="block text-xs text-content-secondary"
                             >
-                                Remove or merge low-quality concepts.
+                                {errors.automaticReview || "Remove or merge low-quality concepts."}
                             </span>
                         </span>
                     </label>

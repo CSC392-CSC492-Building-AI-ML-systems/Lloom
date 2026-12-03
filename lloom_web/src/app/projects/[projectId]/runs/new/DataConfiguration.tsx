@@ -6,6 +6,7 @@ type DataConfigurationProps = {
     errors: ConfigurationErrors;
     onDatasetChange: (id: string) => void;
     onChange: (patch: Partial<RunConfiguration>) => void;
+    demo?: boolean;
 };
 
 const selectClass =
@@ -17,6 +18,7 @@ export default function DataConfiguration({
     errors,
     onDatasetChange,
     onChange,
+    demo = true,
 }: DataConfigurationProps) {
     const dataset = datasets.find((item) => item.id === configuration.datasetId);
     return (
@@ -118,7 +120,7 @@ export default function DataConfiguration({
                 <div className="overflow-hidden rounded-[9px] border border-outline bg-surface-subtle">
                     <div className="flex justify-between gap-3 border-b border-outline px-3 py-2 text-xs text-content-secondary">
                         <h3 className="font-medium uppercase">Data preview</h3>
-                        <span>Fixture sample rows</span>
+                        <span>{demo ? "Fixture sample rows" : "Dataset sample rows"}</span>
                     </div>
                     {dataset && configuration.textColumn ? (
                         <>
@@ -131,7 +133,9 @@ export default function DataConfiguration({
                                         <span className="shrink-0 text-content-secondary">
                                             {configuration.documentIdColumn
                                                 ? row[configuration.documentIdColumn]
-                                                : String(index + 1).padStart(3, "0")}
+                                                : demo
+                                                  ? String(index + 1).padStart(3, "0")
+                                                  : "Auto"}
                                         </span>
                                         <span className="min-w-0 break-words">
                                             {row[configuration.textColumn]}
@@ -142,8 +146,8 @@ export default function DataConfiguration({
                             <p className="px-3 py-1 text-[11px] text-content-secondary">
                                 {dataset.rowCount.toLocaleString("en-US")} rows ·{" "}
                                 {dataset.textColumns.length} text{" "}
-                                {dataset.textColumns.length === 1 ? "column" : "columns"} · fixture
-                                data
+                                {dataset.textColumns.length === 1 ? "column" : "columns"}
+                                {demo ? " · fixture data" : " · saved dataset preview"}
                             </p>
                         </>
                     ) : (

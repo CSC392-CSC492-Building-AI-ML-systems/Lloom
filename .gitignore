@@ -5,9 +5,14 @@ text_lloom/.venv/
 __pycache__/
 # lloom_api local SQLite database
 lloom_api/*.db
+lloom_api/*.db.bak
+*.sqlite*
 
 # Environment
 .env
+.env.*
+!.env.example
+!.env.production.example
 
 # Generated LLooM frontend assets
 text_lloom/src/text_lloom/static/

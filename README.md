@@ -1,5 +1,7 @@
 # LLooM
 
+For information about LLooM Web, see the [LLooM Web README](lloom_web/README.md).
+
 <p align="">
     <h3>
         <a href="https://stanfordhci.github.io/lloom/" target="_blank"><b>PROJECT PAGE</b></a> | 

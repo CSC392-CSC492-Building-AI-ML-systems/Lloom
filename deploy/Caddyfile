@@ -1,0 +1,8 @@
+{$SITE_ADDRESS} {
+	encode zstd gzip
+	request_body {
+		max_size {$LLOOM_MAX_REQUEST_BODY_BYTES}
+	}
+	reverse_proxy web:3000
+	tls {$ACME_EMAIL}
+}

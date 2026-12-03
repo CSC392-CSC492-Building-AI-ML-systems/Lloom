@@ -1,0 +1,15 @@
+services:
+  api:
+    environment:
+      APP_ENV: development
+      APP_ORIGIN: http://localhost:3000
+      SESSION_COOKIE_SECURE: "false"
+      LLM_DEV_AUTH_BYPASS: ${LLM_DEV_AUTH_BYPASS:-false}
+      OAUTH_TRANSACTION_SECRET: ${OAUTH_TRANSACTION_SECRET:-}
+  web:
+    environment:
+      APP_ENV: development
+      APP_ORIGIN: http://localhost:3000
+      LLM_DEV_AUTH_BYPASS: ${LLM_DEV_AUTH_BYPASS:-false}
+    ports:
+      - "127.0.0.1:3000:3000"

@@ -20,12 +20,12 @@ if __package__ is None or __package__ == '':
     # uses current directory visibility
     from concept_induction import *
     from concept import Concept
-    from llm import Model, EmbedModel, OpenAIModel, OpenAIEmbedModel, build_models, read_env_settings
+    from llm import Model, EmbedModel, OpenAIModel, OpenAIEmbedModel, build_models, read_env_settings, models_from_env
 else:
     # uses current package visibility
     from .concept_induction import *
     from .concept import Concept
-    from .llm import Model, EmbedModel, OpenAIModel, OpenAIEmbedModel, build_models, read_env_settings
+    from .llm import Model, EmbedModel, OpenAIModel, OpenAIEmbedModel, build_models, read_env_settings, models_from_env
 
 # WORKBENCH class ================================
 def has_price(model):
@@ -47,39 +47,16 @@ class lloom:
     ):
         self.debug = debug  # Whether to run in debug mode
 
-        # If LLM_BASE_URL is set, models that are not specified use that OpenAI-compatible API
-        # (ex: Gemini, Ollama). The settings are read from environment variables (see read_env_settings).
-        if None in (distill_model, cluster_model, synth_model, score_model):
-            env_settings = read_env_settings(os.environ)
-            if env_settings is not None:
-                env_models = build_models(env_settings)
-                distill_model = distill_model or env_models["distill_model"]
-                cluster_model = cluster_model or env_models["cluster_model"]
-                synth_model = synth_model or env_models["synth_model"]
-                score_model = score_model or env_models["score_model"]
-
-        # Add defaults if distill_model, etc. are not specified
-        def get_environ_api_key():
-            if "OPENAI_API_KEY" not in os.environ:
-                raise Exception("API key not found. Please set the OPENAI_API_KEY environment variable by running: `os.environ['OPENAI_API_KEY'] = 'your_key'`")
-            return os.environ.get("OPENAI_API_KEY")
-
-        if distill_model is None:
-            distill_model = OpenAIModel(
-                name="gpt-4o-mini", api_key=get_environ_api_key()
-            )
-        if cluster_model is None:
-            cluster_model = OpenAIEmbedModel(
-                name="text-embedding-3-large", api_key=get_environ_api_key()
-            )
-        if synth_model is None:
-            synth_model = OpenAIModel(
-                name="gpt-4o", api_key=get_environ_api_key()
-            )
-        if score_model is None:
-            score_model = OpenAIModel(
-                name="gpt-4o-mini", api_key=get_environ_api_key()
-            )
+        models = models_from_env(os.environ, {
+            "distill_model": distill_model,
+            "cluster_model": cluster_model,
+            "synth_model": synth_model,
+            "score_model": score_model,
+        })
+        distill_model = models["distill_model"]
+        cluster_model = models["cluster_model"]
+        synth_model = models["synth_model"]
+        score_model = models["score_model"]
 
         # Assign models for each operator
         self.distill_model = distill_model
@@ -237,7 +214,7 @@ class lloom:
             summ_out_tokens = bullets_tokens_per_doc * len(self.in_df)
             est_cost["distill_summarize"] = model.cost_fn(model, (summ_in_tokens, summ_out_tokens))
         else:
-            print(f"Cost estimates not available for distill model `{model.name}`")
+            print("Cost estimates not available for distill model")
 
         model = self.cluster_model
         if has_price(model):
@@ -246,7 +223,7 @@ class lloom:
             cluster_tokens = bullets_tokens_per_doc * len(self.in_df)
             est_cost["cluster"] = (cluster_tokens * cluster_cost, 0)
         else:
-            print(f"Cost estimates not available for cluster model `{model.name}`")
+            print("Cost estimates not available for cluster model")
 
         model = self.synth_model
         if has_price(model):
@@ -262,7 +239,7 @@ class lloom:
             rev_out_tokens = rev_in_tokens * 0.5  # Conservatively assume half size
             est_cost["review"] = model.cost_fn(model, (rev_in_tokens, rev_out_tokens))
         else:
-            print(f"Cost estimates not available for synth model `{model.name}`")
+            print("Cost estimates not available for synth model")
         
         total_cost = sum(c[0] + c[1] for c in est_cost.values())
         if len(est_cost) > 0:
@@ -278,7 +255,7 @@ class lloom:
         return {"steps": est_cost, "total": total_cost, "available": available}
 
     # Estimate cost of scoring for the given number of concepts
-    def estimate_score_cost(self, n_concepts=None, batch_size=5, get_highlights=True, verbose=False, df_to_score=None):
+    def estimate_score_cost(self, n_concepts=None, batch_size=1, get_highlights=True, verbose=False, df_to_score=None):
         if n_concepts is None:
             active_concepts = self.__get_active_concepts()
             n_concepts = len(active_concepts)
@@ -300,7 +277,8 @@ class lloom:
             n_batches = math.ceil(len(df_to_score) / batch_size)
 
             all_doc_tokens = np.sum([model.count_tokens_fn(model, doc) for doc in df_to_score[self.doc_col].tolist()])  # Tokens to encode all documents
-            score_in_tokens = all_doc_tokens + (n_batches * (score_prompt_tokens + est_concept_tokens))
+            # Every document and the prompt are sent once per concept
+            score_in_tokens = n_concepts * (all_doc_tokens + (n_batches * (score_prompt_tokens + est_concept_tokens)))
             score_out_tokens = est_score_json_tokens * n_concepts * len(df_to_score)
             est_cost = model.cost_fn(model, (score_in_tokens, score_out_tokens))
 
@@ -315,7 +293,7 @@ class lloom:
                     print(f"\t{step_name}: {cost:0.4f}")
             return {"steps": {"score": est_cost}, "total": sum(est_cost), "available": True}
         else:
-            print(f"Cost estimates not available for score model `{model.name}`")
+            print("Cost estimates not available for score model")
             return {"steps": {}, "total": 0, "available": False}
 
     def auto_suggest_parameters(self, sample_size=None, target_n_concepts=20, debug=False):
@@ -343,7 +321,9 @@ class lloom:
         summ_n_bullets = max(1, math.floor(filter_n_quotes * bullet_per_quote))
 
         est_n_clusters = 3
-        synth_n_concepts = math.floor(target_n_concepts / est_n_clusters)
+        # Per-cluster count. At least 1: for targets below 3, floor() gave 0 and the
+        # prompt asked for "0" concepts, which the model ignored
+        synth_n_concepts = max(1, math.floor(target_n_concepts / est_n_clusters))
         params = {
             "filter_n_quotes": filter_n_quotes,
             "summ_n_bullets": summ_n_bullets,
@@ -358,7 +338,7 @@ class lloom:
         for model_name in models:
             model = getattr(self, model_name)
             if not has_price(model):
-                print(f"Token and cost summaries not available for {model_name} `{model.name}`")
+                print("Token and cost summaries not available for a configured model")
             else:
                 has_cost = True
         return has_cost
@@ -581,6 +561,7 @@ class lloom:
                     spinner.ok("✅")
                 if debug:
                     print(review_logs)
+            unique_concept_names(self.concepts)
             self.concept_history[i] = self.concepts
            
                 
@@ -594,7 +575,8 @@ class lloom:
             df_concepts["synth_doc_col"] = df_concepts[f"{concept_col_prefix}_name"] + ": " + df_concepts[f"{concept_col_prefix}_prompt"]
             df_cluster_in = df_concepts
             synth_doc_col = "synth_doc_col"
-            synth_n_concepts = math.floor(synth_n_concepts * 0.75)
+            # Never fewer than 1 per cluster (floor(1 * 0.75) was 0)
+            synth_n_concepts = max(1, math.floor(synth_n_concepts * 0.75))
         print("✅ Done with concept generation!")
 
     def get_concepts_json(self):
@@ -814,10 +796,13 @@ class lloom:
     # - norm_by: str (how to normalize scores: "concept" or "slice")
     # - export_df: bool (whether to return a dataframe for export)
     def vis(self, cols_to_show=[], slice_col=None, max_slice_bins=5, slice_bounds=None, show_highlights=True, norm_by=None, export_df=False, include_outliers=False):
-        widget, matrix_df, item_df, item_df_wide = visualize(**self.__get_vis_args(cols_to_show, slice_col, max_slice_bins, slice_bounds, show_highlights, norm_by))
+        vis_args = self.__get_vis_args(cols_to_show, slice_col, max_slice_bins, slice_bounds, show_highlights, norm_by)
         if export_df:
+            # No widget: building one needs the `npm run build` output, which the backend doesn't have
+            _, matrix_df, item_df, item_df_wide = build_vis_data(**vis_args)
             return self.__get_df_for_export(item_df, include_outliers=include_outliers)
 
+        widget, matrix_df, item_df, item_df_wide = visualize(**vis_args)
         return widget
 
     # Returns the data the visualization shows, as a dict, without building a widget.
@@ -899,7 +884,7 @@ class lloom:
                 spinner.ok("✅")
             except Exception as e:
                 spinner.fail("❌")
-                print(f"Error: {e}")
+                print("Submission failed. Check the service and network before trying again.")
 
     async def gen_auto(
         self,

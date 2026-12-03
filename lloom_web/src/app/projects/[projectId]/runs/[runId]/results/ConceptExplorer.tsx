@@ -3,31 +3,43 @@
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
-import type { ProjectFixture } from "@/fixtures/projects";
-import { getConceptCounts } from "@/fixtures/run-results";
-import type { ConceptCounts, DatasetSlice, RunResults } from "@/fixtures/run-results";
-import { useRunResults } from "./useRunResults";
+
+import { getConceptCounts, unavailableScores } from "@/lib/results";
+import type { ConceptCounts, DatasetSlice, RunResults } from "@/lib/results";
+import { useResults } from "./ResultsProvider";
+import ResultExports from "./ResultExports";
 import {
     conceptHref,
+    outlierHref,
     readResultQuery,
     resetResultQuery,
     updateResultQuery,
 } from "./results-navigation";
 import ConceptOverviewChart from "./ConceptOverviewChart";
 import ConceptMatrix from "./ConceptMatrix";
+import OutlierDetails from "./OutlierDetails";
+import { formatUsdCost } from "@/fixtures/run-costs";
+import type { RunCosts } from "@/fixtures/run-costs";
+import type { RunDetail } from "@/lib/api/run-contract";
 
 const linkClass =
     "inline-flex min-h-11 items-center justify-center rounded-[8px] border border-outline bg-surface px-5 text-[15px] text-primary hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary";
 const cardClass = "min-w-0 rounded-[14px] border border-outline bg-surface p-5 md:p-6";
 
-export default function ConceptExplorer({
-    project,
-    runId,
-}: {
-    project: ProjectFixture;
-    runId: string;
-}) {
-    const { results, status, temporary, name } = useRunResults(project, runId);
+export default function ConceptExplorer() {
+    const {
+        project,
+        runId,
+        results,
+        status,
+        temporary,
+        name,
+        estimatedCost,
+        actualCost,
+        source,
+        model,
+        configuration,
+    } = useResults();
     return (
         <div className="space-y-6">
             <nav aria-label="Breadcrumb" className="text-[15px]">
@@ -45,6 +57,7 @@ export default function ConceptExplorer({
                             /
                         </span>
                         <Link
+                            prefetch={false}
                             href={`/projects/${project.id}`}
                             className="rounded text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary"
                         >
@@ -62,7 +75,12 @@ export default function ConceptExplorer({
             {status === "Completed" && results ? (
                 <ExplorerContent
                     key={`${runId}:${results.textColumn}`}
+                    source={source}
+                    model={model}
+                    configuration={configuration}
                     results={results}
+                    estimatedCost={estimatedCost}
+                    actualCost={actualCost}
                     datasetName={
                         project.datasets.find((dataset) => dataset.id === results.datasetId)
                             ?.name ?? results.datasetId
@@ -85,7 +103,11 @@ export default function ConceptExplorer({
                               : "No curated result fixture supports this dataset and text-column combination. No unrelated results have been substituted."}
                     </p>
                     <div className="mt-5 flex flex-wrap gap-3">
-                        <Link href={`/projects/${project.id}`} className={linkClass}>
+                        <Link
+                            prefetch={false}
+                            href={`/projects/${project.id}`}
+                            className={linkClass}
+                        >
                             Back to Project
                         </Link>
                         {temporary && (
@@ -103,25 +125,67 @@ export default function ConceptExplorer({
     );
 }
 
-function ExplorerContent({ results, datasetName }: { results: RunResults; datasetName: string }) {
+function ExplorerContent({
+    results,
+    datasetName,
+    estimatedCost,
+    actualCost,
+    source,
+    model,
+    configuration,
+}: {
+    results: RunResults;
+    datasetName: string;
+    source: "demo" | "backend";
+    model?: { provider: string; model: string } | null;
+    configuration?: RunDetail["configuration"];
+} & RunCosts) {
     const search = useSearchParams();
     const { projectId } = useParams<{ projectId: string }>();
+    const { project } = useResults();
     const filters = readResultQuery(search, results);
     const groupingId = filters.groupingId;
     const getHref = (row: ConceptCounts, slice?: DatasetSlice) =>
         conceptHref(projectId, results.runId, row.id, groupingId, slice?.id ?? "all");
     const [notice, setNotice] = useState("");
     const rows = useMemo(() => getConceptCounts(results), [results]);
-    function onConcept(row: ConceptCounts) {
-        setNotice(
-            `Outlier: ${row.documentIds.length} documents. Outlier Details is not implemented. Outlier is a derived category, not a generated concept.`,
-        );
+    const missing = useMemo(() => unavailableScores(results), [results]);
+    function getOutlierHref(sliceId = "all") {
+        return outlierHref(projectId, results.runId, groupingId, sliceId);
     }
     const summary = [
         ["Documents analyzed", results.documents.length.toLocaleString("en-US")],
         ["Concepts generated", String(results.concepts.length)],
         ["Dataset", datasetName],
     ];
+    if (search.get("outliers") === "1") {
+        return (
+            <div className="space-y-6">
+                <nav aria-label="Breadcrumb" className="text-[15px]">
+                    <ol className="flex flex-wrap gap-x-2 gap-y-1">
+                        <li>
+                            <Link href="/" className="text-primary hover:underline">
+                                Projects
+                            </Link>
+                        </li>
+                        <li>
+                            <Link
+                                prefetch={false}
+                                href={`/projects/${encodeURIComponent(project.id)}`}
+                                className="text-primary hover:underline"
+                            >
+                                {project.name}
+                            </Link>
+                        </li>
+                        <li aria-current="page" className="text-content-secondary">
+                            {`${name} / Outlier Details`}
+                        </li>
+                    </ol>
+                </nav>
+                <OutlierDetails results={results} />
+            </div>
+        );
+    }
     return (
         <>
             <div className="flex flex-wrap items-center justify-between gap-5">
@@ -135,23 +199,23 @@ function ExplorerContent({ results, datasetName }: { results: RunResults; datase
                     <span className="rounded-full bg-success-surface px-5 py-1.5 text-[13px] text-success">
                         Completed
                     </span>
-                    <button
-                        type="button"
-                        className={linkClass}
-                        onClick={() =>
-                            setNotice(
-                                "Run Settings is not implemented yet. No configuration has been changed.",
-                            )
-                        }
-                    >
-                        Run Settings
-                    </button>
+                    {source === "backend" ? (
+                        <Link
+                            prefetch={false}
+                            className={linkClass}
+                            href={`/projects/${encodeURIComponent(projectId)}/runs/${encodeURIComponent(results.runId)}/settings`}
+                        >
+                            Run Settings
+                        </Link>
+                    ) : (
+                        <span className="text-sm text-content-secondary">Fixture results</span>
+                    )}
                 </div>
             </div>
             <p className="text-[13px] text-content-secondary">
-                Illustrative fixture preview. Documents, concepts, scores, evidence, and metadata
-                are synthetic examples, not actual model output. Seed phrases and synthesis settings
-                do not generate these records.
+                {source === "demo"
+                    ? "Illustrative fixture preview. Documents, concepts, scores, evidence, and metadata are synthetic examples, not actual model output."
+                    : "Persisted backend results. Counts use analyzed documents after preprocessing; scoring coverage identifies unavailable scores."}
             </p>
             <dl aria-label="Results summary" className="grid gap-6 sm:grid-cols-3">
                 {summary.map(([label, value]) => (
@@ -168,6 +232,89 @@ function ExplorerContent({ results, datasetName }: { results: RunResults; datase
                     </div>
                 ))}
             </dl>
+            {missing.unavailable > 0 && (
+                <section aria-label="Unavailable scores" className={`${cardClass} border-danger`}>
+                    <p className="text-[15px]">
+                        <strong className="font-medium text-danger">
+                            {missing.unavailable.toLocaleString("en-US")} of{" "}
+                            {missing.expected.toLocaleString("en-US")} scores (
+                            {Math.round((100 * missing.unavailable) / missing.expected)}%) are
+                            unavailable
+                        </strong>{" "}
+                        because the model call failed. Those documents are shown as Unscored, not as
+                        non-matches. Retry the run if this is too many.
+                    </p>
+                </section>
+            )}
+            <section aria-label="Run costs" className={cardClass}>
+                <dl className="grid gap-4 sm:grid-cols-2">
+                    <div>
+                        <dt className="text-sm text-content-secondary">Estimated cost (USD)</dt>
+                        <dd className="mt-1 text-lg font-medium">
+                            {formatUsdCost(estimatedCost, true)}
+                        </dd>
+                    </div>
+                    <div>
+                        <dt className="text-sm text-content-secondary">
+                            {source === "demo"
+                                ? "Actual cost (USD)"
+                                : "Recorded spend, all attempts (USD)"}
+                        </dt>
+                        <dd className="mt-1 text-lg font-medium">{formatUsdCost(actualCost)}</dd>
+                    </div>
+                </dl>
+                <p className="mt-3 text-sm text-content-secondary">
+                    {source === "demo"
+                        ? "Estimates are illustrative fixtures. No expenditure is measured by this demonstration."
+                        : "Includes failed and cancelled attempts. Calls interrupted by an error or a server restart may not be recorded. Estimates may be outdated."}
+                </p>
+            </section>
+            {source === "backend" && (
+                <>
+                    <p className="text-sm text-content-secondary">
+                        Last recorded execution model:{" "}
+                        {model ? `${model.provider} · ${model.model}` : "Not recorded"}.{" "}
+                        <Link
+                            prefetch={false}
+                            className="text-primary underline"
+                            href={`/projects/${encodeURIComponent(projectId)}/runs/${encodeURIComponent(results.runId)}/progress`}
+                        >
+                            Execution Summary
+                        </Link>
+                    </p>
+                    <ResultExports projectId={projectId} runId={results.runId} />
+                    {configuration && (
+                        <details className="rounded-[14px] border border-outline bg-surface p-5">
+                            <summary className="cursor-pointer text-sm font-medium text-primary">
+                                Saved run configuration
+                            </summary>
+                            <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
+                                {[
+                                    ["Text column", configuration.textColumn],
+                                    [
+                                        "Document ID column",
+                                        configuration.documentIdColumn || "Generated by backend",
+                                    ],
+                                    ["Target concepts", configuration.targetConcepts],
+                                    ["Synthesis rounds", String(configuration.synthesisRounds)],
+                                    [
+                                        "Automatic review",
+                                        configuration.automaticReview ? "On" : "Off",
+                                    ],
+                                    ["Seed phrase", configuration.seedPhrase || "None"],
+                                ].map(([label, value]) => (
+                                    <div key={label}>
+                                        <dt className="text-content-secondary">{label}</dt>
+                                        <dd className="mt-1 whitespace-pre-wrap break-words">
+                                            {value}
+                                        </dd>
+                                    </div>
+                                ))}
+                            </dl>
+                        </details>
+                    )}
+                </>
+            )}
             <p
                 role="status"
                 aria-live="polite"
@@ -194,7 +341,7 @@ function ExplorerContent({ results, datasetName }: { results: RunResults; datase
                 <section className={cardClass}>
                     <h2 className="text-xl font-medium">No concepts to explore</h2>
                     <p className="mt-3 text-content-secondary">
-                        This fixture result has no concepts or analyzed documents. No chart values
+                        This result has no active concepts or analyzed documents. No chart values
                         have been invented.
                     </p>
                 </section>
@@ -212,19 +359,25 @@ function ExplorerContent({ results, datasetName }: { results: RunResults; datase
                             separately.
                         </p>
                         <ConceptOverviewChart
+                            totalDocuments={results.documents.length}
                             rows={rows}
-                            onSelect={onConcept}
                             getConceptHref={(row) => getHref(row)}
+                            getOutlierHref={() => getOutlierHref()}
                         />
+                        <p className="mt-3 text-xs text-content-secondary">
+                            Confirmed prevalence divides matches by all analyzed documents. Coverage
+                            shows known scores / analyzed documents; unscored documents remain
+                            unknown, not confirmed non-matches.
+                        </p>
                         <p className="mt-4 text-[13px] text-content-secondary">
                             {results.concepts.length} generated concepts are shown alongside
                             Outlier. Documents can match multiple concepts; bars are not mutually
                             exclusive.
                         </p>
                         <p className="mt-1 text-[13px] text-content-secondary">
-                            Matches use agreement score 1. Scores are ordinal, not probabilities.
-                            Outliers have complete scores and match no concept; missing scores are
-                            not treated as zero.
+                            Matches use the reported threshold {results.matchThreshold}. Scores are
+                            ordinal, not probabilities. Outliers have complete scores and match no
+                            concept; missing scores are not treated as zero.
                         </p>
                     </section>
                     <ConceptMatrix
@@ -243,16 +396,11 @@ function ExplorerContent({ results, datasetName }: { results: RunResults; datase
                             setNotice(
                                 id === "all"
                                     ? "Matrix now shows All Documents."
-                                    : "Matrix now groups by synthetic Likes. This is not an original dataset field.",
+                                    : `Matrix now groups by ${results.groupings.find((g) => g.id === id)?.label ?? id}.`,
                             );
                         }}
                         getConceptHref={getHref}
-                        onConcept={onConcept}
-                        onCell={(row, slice, count) =>
-                            setNotice(
-                                `Outlier, ${slice.label}: ${count} documents. Outlier Details is not implemented yet; no detail page was opened.`,
-                            )
-                        }
+                        getOutlierHref={(slice) => getOutlierHref(slice.id)}
                     />
                 </>
             )}

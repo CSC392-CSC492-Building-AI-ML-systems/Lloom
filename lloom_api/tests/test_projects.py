@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.db import create_run, get_dataset, open_connection
-from app.main import create_app
+from authenticated_app import create_resource_test_app as create_app
 
 #path to repo root
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
@@ -252,6 +252,8 @@ def test_get_project_returns_draft_run_with_configuration(api_client):
         "datasetId": dataset_id,
         "created": TIMESTAMP,
         "status": "Draft",
+        "estimatedCost": None,
+        "actualCost": None,
         "configuration": configuration,
     }
 
@@ -292,6 +294,8 @@ def test_get_project_returns_completed_run_fixture_shape(api_client):
             "datasetId": dataset_id,
             "created": TIMESTAMP,
             "status": "Completed",
+            "estimatedCost": None,
+            "actualCost": None,
             "concepts": 0,
         }
     ]

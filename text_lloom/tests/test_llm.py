@@ -111,18 +111,18 @@ def test_parse_pair_reads_two_numbers(text, kind, expected):
 
 @pytest.mark.parametrize("text", ["1", "1,2,3"])
 def test_parse_pair_rejects_the_wrong_number_of_values(text):
-    with pytest.raises(ValueError, match="LLM_X must be two comma-separated values"):
+    with pytest.raises(ValueError, match="Model metadata must be two comma-separated values"):
         parse_pair(text, "LLM_X")
 
 
 def test_parse_pair_rejects_a_decimal_when_whole_numbers_are_needed():
-    with pytest.raises(ValueError, match="LLM_X must be two numbers of type int"):
+    with pytest.raises(ValueError, match="Model metadata must be two numbers of the required type"):
         parse_pair("10.5,0", "LLM_X", int)
 
 
 @pytest.mark.parametrize("text", ["inf,0", "-5,0"])
 def test_parse_pair_rejects_numbers_that_are_not_finite_or_are_negative(text):
-    with pytest.raises(ValueError, match="LLM_X must be finite and not negative"):
+    with pytest.raises(ValueError, match="Model metadata must be finite and not negative"):
         parse_pair(text, "LLM_X")
 
 
@@ -214,7 +214,7 @@ def test_read_env_settings_never_uses_the_openai_key_instead_of_llm_api_key():
 
 @pytest.mark.parametrize("value, error", [
     ("0,0", "at least 1 request"),
-    ("10.5,1", "LLM_RATE_LIMIT must be two numbers of type int"),
+    ("10.5,1", "Model metadata must be two numbers of the required type"),
 ])
 def test_read_env_settings_rejects_a_rate_limit_that_cannot_work(value, error):
     with pytest.raises(ValueError, match=error):

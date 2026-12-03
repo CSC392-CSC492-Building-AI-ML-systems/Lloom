@@ -1,5 +1,7 @@
 # LLooM: Deliverables for the Next 3 Months
 
+> **Historical project scope.** This document records the original project deliverables and is retained for traceability. W1-W9 are complete and merged. Current application behavior is documented in the [LLooM Web README](../lloom_web/README.md) and [internal documentation index](README.md).
+
 ## 1. Summary
 
 We inherited LLooM as-is. We're committing to an **MVP of three deliverables plus a set of critical bug fixes**. Two stretch deliverables follow if we have time.

@@ -4,7 +4,8 @@ import pandas as pd
 from text_lloom.workbench import lloom
 
 
-@pytest.mark.asyncio
+@pytest.mark.anyio
+@pytest.mark.parametrize("anyio_backend", ["asyncio"])
 async def test_c5_review_runs_when_debug_false():
     """C5: concept review must run even when debug=False."""
 

@@ -1,8 +1,13 @@
 # OpenAI custom functions
 import tiktoken
 import numpy as np
+if __package__:
+    from .errors import provider_errors, safe_errors
+else:
+    from errors import provider_errors, safe_errors
 
 # SETUP functions
+@provider_errors
 def setup_llm_fn(api_key, base_url=None):
     from openai import AsyncOpenAI
 
@@ -12,6 +17,7 @@ def setup_llm_fn(api_key, base_url=None):
     )
     return llm_client
 
+@provider_errors
 def setup_embed_fn(api_key, base_url=None):
     from openai import OpenAI
 
@@ -23,6 +29,7 @@ def setup_embed_fn(api_key, base_url=None):
 
 
 # MODEL CALL functions
+@provider_errors
 async def call_llm_fn(model, prompt):
     if "system_prompt" not in model.args:
         model.args["system_prompt"] = "You are a helpful assistant who helps with identifying patterns in text examples."
@@ -40,12 +47,14 @@ async def call_llm_fn(model, prompt):
             {"role": "user", "content": prompt},
         ]
     )
-    res_parsed = res.choices[0].message.content if res else None
-    in_tokens = (res.usage.prompt_tokens) if res is not None else 0
-    out_tokens = (res.usage.completion_tokens) if res is not None else 0
+    with safe_errors("response"):
+        res_parsed = res.choices[0].message.content if res else None
+        in_tokens = (res.usage.prompt_tokens) if res is not None else 0
+        out_tokens = (res.usage.completion_tokens) if res is not None else 0
     tokens = (in_tokens, out_tokens)
     return res_parsed, tokens
 
+@provider_errors
 def call_embed_fn(model, texts_arr):
     resp = model.client.embeddings.create(
         input=texts_arr,
@@ -99,17 +108,17 @@ def truncate_tokens_fn(model, text, out_token_alloc=1500):
 def get_context_window(model_name):
     if model_name in MODEL_INFO:
         return MODEL_INFO[model_name]["context_window"]
-    raise Exception(f"Model {model_name} not in our defaults. Please specify the `context_window` parameter within the OpenAIModel instance. See https://platform.openai.com/docs/models for more info.")
+    raise Exception("Model not in our defaults. Please specify the `context_window` parameter within the OpenAIModel instance. See https://platform.openai.com/docs/models for more info.")
 
 def get_cost(model_name):
     if model_name in MODEL_INFO:
         return MODEL_INFO[model_name]["cost"]
-    raise Exception(f"Model {model_name} not in our defaults. Please specify the `cost` parameter within the OpenAIModel instance in the form: (input_cost_per_token, output_cost_per_token). See https://openai.com/pricing for more info.")
+    raise Exception("Model not in our defaults. Please specify the `cost` parameter within the OpenAIModel instance in the form: (input_cost_per_token, output_cost_per_token). See https://openai.com/pricing for more info.")
 
 def get_rate_limit(model_name):
     if model_name in MODEL_INFO:
         return MODEL_INFO[model_name]["rate_limit"]
-    raise Exception(f"Model {model_name} not in our defaults. Please specify the `rate_limit` parameter within the OpenAIModel instance in the form: (n_requests, wait_time_secs). See https://platform.openai.com/account/limits to inform rate limit choices.")
+    raise Exception("Model not in our defaults. Please specify the `rate_limit` parameter within the OpenAIModel instance in the form: (n_requests, wait_time_secs). See https://platform.openai.com/account/limits to inform rate limit choices.")
 
 # Model info: https://platform.openai.com/docs/models
 # Pricing: https://openai.com/pricing

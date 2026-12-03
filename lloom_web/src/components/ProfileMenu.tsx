@@ -1,37 +1,28 @@
 "use client";
 
-import {
-    BookText,
-    Info,
-    LogIn,
-    LogOut,
-    Monitor,
-    Moon,
-    Settings,
-    Sun,
-    UserRound,
-    UserRoundCog,
-    X,
-} from "lucide-react";
+import { LogOut, Monitor, Moon, Settings, Sun, UserRound, X } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
 import type { ProfilePresentation } from "./profile.fixtures";
 import { useTheme } from "./ThemeProvider";
 
 export default function ProfileMenu({ profile }: { profile: ProfilePresentation }) {
+    const [currentProfile, setCurrentProfile] = useState(profile);
     const [openPath, setOpenPath] = useState<string | null>(null);
     const [notice, setNotice] = useState("");
+    const [signingOut, setSigningOut] = useState(false);
     const [position, setPosition] = useState({ top: 0, left: 16, width: 340, maxHeight: 0 });
     const trigger = useRef<HTMLButtonElement>(null);
     const popup = useRef<HTMLDivElement>(null);
     const closeButton = useRef<HTMLButtonElement>(null);
     const pathname = usePathname();
+    const router = useRouter();
     const id = useId();
     const theme = useTheme();
     const visible = openPath === pathname;
-    const loggedIn = profile.status === "logged-in";
+    const loggedIn = currentProfile.status === "logged-in";
 
     function close(restoreFocus: boolean) {
         setOpenPath(null);
@@ -64,6 +55,42 @@ export default function ProfileMenu({ profile }: { profile: ProfilePresentation 
     }, [visible]);
 
     useEffect(() => {
+        let active = true;
+        void fetch("/api/auth/me", { cache: "no-store" })
+            .then(async (response) => {
+                if (!response.ok) return;
+                const value: unknown = await response.json();
+                if (!value || typeof value !== "object") return;
+                const data = value as { name?: unknown; email?: unknown };
+                const name =
+                    typeof data.name === "string"
+                        ? data.name
+                        : typeof data.email === "string"
+                          ? data.email
+                          : "LLooM user";
+                const initials =
+                    name
+                        .split(/[\s@._-]+/)
+                        .filter(Boolean)
+                        .slice(0, 2)
+                        .map((part) => part[0].toUpperCase())
+                        .join("") || "U";
+                if (active) {
+                    setCurrentProfile({
+                        status: "logged-in",
+                        name,
+                        email: typeof data.email === "string" ? data.email : "Google account",
+                        initials,
+                    });
+                }
+            })
+            .catch(() => undefined);
+        return () => {
+            active = false;
+        };
+    }, []);
+
+    useEffect(() => {
         if (!visible) return;
         function isInside(target: EventTarget | null) {
             return (
@@ -94,13 +121,27 @@ export default function ProfileMenu({ profile }: { profile: ProfilePresentation 
         };
     }, [visible]);
 
-    const actions = [
-        ...(loggedIn ? [{ label: "Account Settings", icon: UserRoundCog }] : []),
-        { label: "API & Model Settings", icon: Settings },
-        { label: "Documentation", icon: BookText },
-        { label: "About LLooM Web", icon: Info },
-        { label: loggedIn ? "Sign Out" : "Sign In", icon: loggedIn ? LogOut : LogIn },
-    ];
+    const actions = loggedIn
+        ? [
+              { label: "Account Settings", href: "/settings/account", icon: UserRound },
+              { label: "API & Model Settings", href: "/settings/models", icon: Settings },
+          ]
+        : [{ label: "API & Model Settings", href: "/settings/models", icon: Settings }];
+
+    async function signOut() {
+        setSigningOut(true);
+        setNotice("");
+        try {
+            const response = await fetch("/api/auth/logout", { method: "POST", cache: "no-store" });
+            if (!response.ok) throw new Error("Sign out failed. Please try again.");
+            router.push("/login");
+        } catch (error) {
+            setNotice(
+                error instanceof Error ? error.message : "Sign out failed. Please try again.",
+            );
+            setSigningOut(false);
+        }
+    }
 
     return (
         <>
@@ -121,7 +162,9 @@ export default function ProfileMenu({ profile }: { profile: ProfilePresentation 
                 className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-placeholder-surface text-content transition-colors hover:bg-outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
             >
                 {loggedIn ? (
-                    <span className="text-sm font-medium">{profile.initials}</span>
+                    <span className="text-sm font-medium">
+                        {currentProfile.status === "logged-in" ? currentProfile.initials : ""}
+                    </span>
                 ) : (
                     <UserRound size={23} aria-hidden="true" />
                 )}
@@ -148,21 +191,22 @@ export default function ProfileMenu({ profile }: { profile: ProfilePresentation 
                                     aria-hidden="true"
                                     className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-content text-lg font-medium text-surface"
                                 >
-                                    {profile.initials}
+                                    {currentProfile.status === "logged-in"
+                                        ? currentProfile.initials
+                                        : ""}
                                 </div>
                             )}
                             <div className="min-w-0">
                                 <h2 id={`${id}-title`} className="text-lg font-medium break-words">
-                                    {loggedIn ? profile.name : "Not signed in"}
+                                    {loggedIn && currentProfile.status === "logged-in"
+                                        ? currentProfile.name
+                                        : "Not signed in"}
                                 </h2>
                                 <p className="mt-0.5 text-sm break-words">
-                                    {loggedIn ? profile.email : "Using LLooM locally"}
+                                    {loggedIn && currentProfile.status === "logged-in"
+                                        ? currentProfile.email
+                                        : "Using LLooM locally"}
                                 </p>
-                                {loggedIn && (
-                                    <p className="mt-1 text-xs text-content-secondary">
-                                        Fixture profile · not authenticated
-                                    </p>
-                                )}
                             </div>
                             <button
                                 ref={closeButton}
@@ -176,40 +220,27 @@ export default function ProfileMenu({ profile }: { profile: ProfilePresentation 
                         </div>
                         <div className="px-4 pb-3">
                             <div className="py-2">
-                                {actions.map(({ label, icon: Icon }) =>
-                                    label === "API & Model Settings" ? (
-                                        <Link
-                                            key={label}
-                                            href="/settings/models"
-                                            onClick={() => close(false)}
-                                            className="flex min-h-11 w-full items-center gap-3 rounded-lg py-2 text-left text-base hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                                        >
-                                            <Icon
-                                                size={20}
-                                                aria-hidden="true"
-                                                className="shrink-0"
-                                            />
-                                            {label}
-                                        </Link>
-                                    ) : (
-                                        <button
-                                            key={label}
-                                            type="button"
-                                            onClick={() =>
-                                                setNotice(
-                                                    `${label} is not yet implemented.${label === "Sign In" || label === "Sign Out" ? " No authentication state has changed." : ""}`,
-                                                )
-                                            }
-                                            className="flex min-h-11 w-full items-center gap-3 rounded-lg py-2 text-left text-base hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                                        >
-                                            <Icon
-                                                size={20}
-                                                aria-hidden="true"
-                                                className="shrink-0"
-                                            />
-                                            {label}
-                                        </button>
-                                    ),
+                                {actions.map(({ label, href, icon: Icon }) => (
+                                    <Link
+                                        key={label}
+                                        href={href}
+                                        onClick={() => close(false)}
+                                        className="flex min-h-11 w-full items-center gap-3 rounded-lg py-2 text-left text-base hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                                    >
+                                        <Icon size={20} aria-hidden="true" className="shrink-0" />
+                                        {label}
+                                    </Link>
+                                ))}
+                                {loggedIn && (
+                                    <button
+                                        type="button"
+                                        disabled={signingOut}
+                                        onClick={signOut}
+                                        className="flex min-h-11 w-full items-center gap-3 rounded-lg py-2 text-left text-base hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-60"
+                                    >
+                                        <LogOut size={20} aria-hidden="true" className="shrink-0" />
+                                        {signingOut ? "Signing out…" : "Sign out"}
+                                    </button>
                                 )}
                             </div>
                             <fieldset className="flex min-w-0 flex-wrap items-center justify-between gap-3 border-t border-outline pt-3">
